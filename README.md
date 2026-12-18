@@ -264,6 +264,7 @@ repository: [docs/development.md](docs/development.md).
 | See the load baseline | [docs/performance.md](docs/performance.md) |
 | Know what was measured, and what was not | [docs/verification.md](docs/verification.md) |
 | See whether it is ready to release, gate by gate, and what is left for later | [docs/release-readiness.md](docs/release-readiness.md) |
+| Read the working session in which it was finished, as it happened | [docs/session-transcript.md](docs/session-transcript.md) |
 
 ## Verified
 
