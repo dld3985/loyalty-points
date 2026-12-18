@@ -1,0 +1,25 @@
+# Build output
+target/
+perf/target/
+
+# Local secrets and environment (never commit real values)
+.env
+secrets/
+*.pem
+*.key
+*.crt
+*.p12
+*.jks
+
+# Scan and performance output
+reports/
+
+# IDE and OS
+.idea/
+.vscode/
+*.iml
+.classpath
+.project
+.settings/
+.DS_Store
+Thumbs.db

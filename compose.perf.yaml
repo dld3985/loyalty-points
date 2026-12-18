@@ -1,0 +1,10 @@
+# Adds per-statement timing to PostgreSQL for a performance run:
+#   docker compose -f compose.yaml -f compose.perf.yaml up -d --wait
+services:
+  db:
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all

@@ -1,0 +1,22 @@
+# Another company's program, to prove nothing in the service is tied to the example one:
+# other names, a tier every customer has, a different earn rate, a different catalog.
+loyalty:
+  program:
+    name: Bean Counter Stars
+  currency: USD
+  earn:
+    points-per-unit: 10
+  tiers:
+    window-months: 6
+    levels:
+      - name: Regular
+        minimum-points: 0
+      - name: Barista's friend
+        minimum-points: 100
+  rewards:
+    - code: free-coffee
+      name: Free coffee
+      cost-points: 50
+    - code: gift-card
+      name: Gift card
+      cost-points: 400

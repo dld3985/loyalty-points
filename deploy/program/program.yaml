@@ -1,0 +1,54 @@
+# The program this deployment runs: its name, how points are earned and expire, its tiers
+# and its rewards. This is the one file a company edits to make the service its own. The
+# service itself ships with no tiers and no rewards.
+#
+# The example below is the program the local stack and the tests run. Nothing in the code
+# refers to any name in it.
+#
+# Mounted at /config/program.yaml; another place can be named with LOYALTY_PROGRAM_FILE.
+# Rewards are applied to the database by the migration job, so a change to them takes
+# effect on the next start. Everything else is read by the service when it starts.
+
+loyalty:
+  program:
+    name: Example Rewards
+  # One ISO 4217 currency. Purchases in any other are refused, never converted.
+  currency: USD
+  earn:
+    # Whole points per whole currency unit, rounded down per purchase.
+    points-per-unit: 1
+  expiry:
+    # CALENDAR_12M_END_OF_DAY, CALENDAR_12M_INSTANT or DAYS_365.
+    default-policy: CALENDAR_12M_END_OF_DAY
+    zone: UTC
+    month-end-rule: CLAMP
+    policy-change-mode: PROSPECTIVE
+  tiers:
+    # A customer's tier comes from the points earned by purchases in the last window-months,
+    # less what refunds of them reversed. Any number of levels, by any names, lowest first.
+    # A level at 0 is a tier every customer has; without one, a customer below the first
+    # level has no tier. No levels at all: the program has no tiers.
+    window-months: 12
+    levels:
+      - name: Silver
+        minimum-points: 500
+      - name: Gold
+        minimum-points: 2000
+      - name: Platinum
+        minimum-points: 5000
+  rewards:
+    # code: lower-case letters, digits and hyphens; it is what a redemption names.
+    # A reward removed from this list is kept, inactive: past redemptions refer to it.
+    - code: free-coffee
+      name: Free coffee
+      cost-points: 50
+    - code: free-lunch
+      name: Free lunch
+      cost-points: 150
+    - code: tote-bag
+      name: Tote bag
+      cost-points: 300
+    - code: retired-mug
+      name: Mug (discontinued)
+      cost-points: 100
+      active: false

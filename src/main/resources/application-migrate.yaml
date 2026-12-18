@@ -1,0 +1,12 @@
+# One-shot schema migration job: connects as the schema owner, applies migrations, exits.
+# Run with: --spring.profiles.active=migrate
+spring:
+  main:
+    web-application-type: none
+  datasource:
+    username: ${loyalty.db.owner-username:loyalty_owner}
+    password: ${loyalty.db.owner-password}
+    hikari:
+      maximum-pool-size: 2
+  flyway:
+    enabled: true

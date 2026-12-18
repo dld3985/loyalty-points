@@ -1,0 +1,45 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+
+https://localhost:8443 {
+	tls internal
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-Via
+	}
+
+	# Only the API is published. Health and management endpoints stay inside the stack.
+	@api path /api/*
+	handle @api {
+		reverse_proxy app:8080
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Demonstration page: Swagger UI and the API on one origin, so the page can call the API
+# without the API allowing cross-origin requests. Plain HTTP, published on loopback only.
+http://:8081 {
+	header -Server
+	header -Via
+
+	@api path /api/*
+	handle @api {
+		reverse_proxy app:8080
+	}
+	# The API description, straight from the repository's docs directory.
+	handle /openapi.yaml {
+		root * /srv/docs
+		header Cache-Control no-store
+		header Content-Type "application/yaml; charset=utf-8"
+		file_server
+	}
+	handle {
+		reverse_proxy docs:8080
+	}
+}

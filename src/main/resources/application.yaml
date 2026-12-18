@@ -1,0 +1,145 @@
+# Defaults that are safe to ship. Nothing here is a secret.
+#
+# Required at runtime (environment variable, or a file of the same dotted name in the
+# secrets directory):
+#   LOYALTY_DB_URL                    loyalty.db.url                    JDBC URL of the PostgreSQL database
+#   LOYALTY_DB_APP_PASSWORD           loyalty.db.app-password           password of the application role
+# Only for a process that answers requests (not the one-shot jobs):
+#   LOYALTY_LOGGING_CUSTOMER_REF_KEY  loyalty.logging.customer-ref-key  key for the customer reference in logs,
+#                                                                       at least 32 characters (docs/observability.md)
+# Only for the one-shot migration job (profile "migrate"), in place of the application role's:
+#   LOYALTY_DB_OWNER_PASSWORD         loyalty.db.owner-password         password of the schema-owner role
+#
+# The application refuses to start if a required value is missing or invalid.
+
+spring:
+  application:
+    name: loyalty-points
+  config:
+    # Mounted secret files (Docker/Kubernetes secrets, a vault agent, ...) become properties.
+    import:
+      - "optional:configtree:${LOYALTY_SECRETS_DIR:/run/secrets}/"
+      # The program this deployment runs: name, currency, earn rate, expiry, tiers, rewards.
+      # What is in it replaces the defaults below; an environment variable replaces both.
+      - "optional:file:${loyalty.program-file:/config/program.yaml}"
+  datasource:
+    url: ${loyalty.db.url}
+    username: ${loyalty.db.app-username:loyalty_app}
+    password: ${loyalty.db.app-password}
+    hikari:
+      maximum-pool-size: ${loyalty.db.pool-size:10}
+      # How long a request waits for a free connection before it is told to retry.
+      connection-timeout: ${loyalty.db.connection-timeout-ms:5000}
+      data-source-properties:
+        # PostgreSQL puts row values in the detail of an error ("Key (customer_id)=(...) already
+        # exists"). Keeping the detail out of the exception keeps those values out of the logs.
+        logServerErrorDetail: false
+  flyway:
+    # The serving application never migrates: it does not hold schema-owner credentials.
+    enabled: false
+    placeholders:
+      app_role: ${loyalty.db.app-username:loyalty_app}
+  jackson:
+    default-property-inclusion: non_null
+    deserialization:
+      fail-on-unknown-properties: true
+  mvc:
+    problemdetails:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: 8080
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      discovery:
+        enabled: false
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+logging:
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        # Which deployment a line came from, and which instance of it.
+        environment: ${loyalty.environment:unspecified}
+        node-name: ${HOSTNAME:}
+
+# What follows is a program with nothing of any company's in it: no tiers, no rewards, a
+# placeholder name. A deployment says what its program is in its program file; an example is
+# deploy/program/program.yaml.
+loyalty:
+  program:
+    name: Loyalty program
+  # One ISO 4217 currency per deployment. Purchases in any other currency are refused.
+  currency: USD
+  earn:
+    # Whole points per whole currency unit, rounded down per purchase.
+    points-per-unit: 1
+  expiry:
+    # A code from the expiry_policy table:
+    #   CALENDAR_12M_END_OF_DAY  usable through the end of the day 12 calendar months after earning
+    #   CALENDAR_12M_INSTANT     12 calendar months, same time of day
+    #   DAYS_365                 exactly 365 days
+    default-policy: CALENDAR_12M_END_OF_DAY
+    # Zone used for calendar arithmetic and for "end of day".
+    zone: UTC
+    # CLAMP: 29 Feb + 12 months = 28 Feb. ROLL_FORWARD: = 1 Mar.
+    month-end-rule: CLAMP
+    # PROSPECTIVE: earned points keep their stored expiry. RETROACTIVE: recomputed under the current policy.
+    policy-change-mode: PROSPECTIVE
+  tiers:
+    # Tier status comes from qualifying points: points earned by purchases recorded in the last
+    # window-months (calendar months, in the expiry zone), less what refunds of them reversed.
+    # Status only: a tier does not change how points are earned. The levels are the program's:
+    # a list of name and minimum-points, lowest first. None are defined here.
+    window-months: 12
+  # The reward catalog is the program's too: a list of code, name, cost-points. None here.
+  limits:
+    max-purchase-amount: 1000000.00
+    max-request-bytes: 16384
+    # How far ahead of this service's clock a purchase may be dated before it is refused as
+    # being in the future: room for the difference between two machines' clocks.
+    future-purchase-tolerance: 5m
+    # What the Retry-After header says, in seconds, when the database is busy or cannot be
+    # reached and the caller is told to try again.
+    retry-after-seconds: 1
+  # Planned and not built. Each feature has its flag here, off, and a TODO(<flag>) in the code
+  # where it would attach. A flag cannot be switched on with nothing behind it: the service
+  # refuses to start. The list, and what each needs first: docs/configuration.md.
+  features:
+    # The service checks who is calling. On, it needs an AccessPolicy bean; none is shipped.
+    # Off = no authentication: local development only. See docs/security.md.
+    authentication: false
+    # The service limits how often a caller may call.
+    rate-limiting: false
+    # The program can be changed through the API instead of its file.
+    program-admin-api: false
+  demo:
+    # true = GET /api/v1/customers lists every customer id, so a demonstration can be browsed
+    # without remembering ids. It lets any caller enumerate customers: leave it off anywhere
+    # that is not a local demonstration. When off, the route answers 404 like one that does
+    # not exist. A customer's own history views are always served.
+    customer-list: false
+    # true = the sample-data job (the same image run with --spring.profiles.active=seed) records
+    # five sample customers through the service's own operations. The job does nothing while
+    # this is false, and the service that answers requests never records sample data itself.
+    sample-data: false

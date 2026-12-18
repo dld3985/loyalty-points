@@ -1,0 +1,114 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+        "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<!--
+  Style rules for main and test code. Layout (indentation, wrapping, import order, unused
+  imports) is the formatter's job: ./mvnw spotless:apply. These are the rules a formatter
+  cannot apply. Each one is here because breaking it has a cost; none is here for taste.
+  A rule that gets in the way of clear code should be changed here, not suppressed in the code.
+-->
+<module name="Checker">
+    <property name="severity" value="error"/>
+    <property name="charset" value="UTF-8"/>
+
+    <!-- Files -->
+    <module name="FileTabCharacter"/>
+    <module name="NewlineAtEndOfFile">
+        <property name="lineSeparator" value="lf"/>
+    </module>
+    <module name="LineLength">
+        <property name="max" value="120"/>
+        <!-- A line that is only a string literal: a test's criterion sentence cannot be wrapped without rewording it. -->
+        <property name="ignorePattern" value="^\s*&quot;(?:[^&quot;\\]|\\.)*&quot;\)*[,;]?\s*$|^import "/>
+    </module>
+    <!-- Failures are logged through the one failure path, with a correlation id; never dumped to the console. -->
+    <module name="RegexpSingleline">
+        <property name="format" value="\.printStackTrace\("/>
+        <property name="message" value="Log the failure instead of printing its stack trace."/>
+    </module>
+
+    <module name="TreeWalker">
+        <!--
+          Log field names are a contract with whatever reads the logs. They are written once,
+          in LogFields; a name typed where it is used can drift from the one an alert looks for.
+        -->
+        <module name="RegexpSinglelineJava">
+            <property name="format" value="addKeyValue\(\s*&quot;"/>
+            <property name="message" value="Name the log field in LogFields, not where it is used."/>
+            <property name="ignoreComments" value="true"/>
+        </module>
+
+        <!-- Imports -->
+        <module name="AvoidStarImport"/>
+        <module name="RedundantImport"/>
+        <module name="UnusedImports"/>
+        <module name="IllegalImport">
+            <property name="illegalPkgs" value="sun, com.sun"/>
+        </module>
+        <!-- The layering: which package may use which. The rules and their reasons are in the file named. -->
+        <module name="ImportControl">
+            <property name="file" value="${config_loc}/import-control.xml"/>
+            <property name="path" value="^.*[\\/]src[\\/]main[\\/].*$"/>
+        </module>
+
+        <!-- Size: a method or parameter list this long is doing more than one thing -->
+        <module name="MethodLength">
+            <property name="max" value="80"/>
+        </module>
+        <module name="ParameterNumber">
+            <property name="max" value="10"/>
+            <!-- Constructors are wiring: every collaborator a class needs is named there, on purpose. -->
+            <property name="tokens" value="METHOD_DEF"/>
+        </module>
+        <module name="CyclomaticComplexity">
+            <property name="max" value="15"/>
+            <property name="switchBlockAsSingleDecisionPoint" value="true"/>
+        </module>
+
+        <!-- Mistakes that compile -->
+        <module name="EqualsHashCode"/>
+        <module name="StringLiteralEquality"/>
+        <module name="EmptyStatement"/>
+        <module name="FallThrough"/>
+        <module name="MissingSwitchDefault"/>
+        <module name="DefaultComesLast"/>
+        <module name="InnerAssignment"/>
+        <module name="ModifiedControlVariable"/>
+        <module name="SimplifyBooleanExpression"/>
+        <module name="SimplifyBooleanReturn"/>
+        <!-- An ignored exception must say why, in a comment. -->
+        <module name="EmptyCatchBlock"/>
+        <module name="NeedBraces"/>
+
+        <!-- One thing per line, declared the usual way -->
+        <module name="OneStatementPerLine"/>
+        <module name="MultipleVariableDeclarations"/>
+        <module name="ArrayTypeStyle"/>
+        <module name="UpperEll"/>
+        <module name="ModifierOrder"/>
+        <module name="RedundantModifier"/>
+        <module name="OneTopLevelClass"/>
+        <module name="OuterTypeFilename"/>
+        <module name="HideUtilityClassConstructor">
+            <!-- The application class has only main(), but the framework instantiates it. -->
+            <property name="ignoreAnnotatedBy" value="SpringBootApplication"/>
+        </module>
+        <module name="FinalClass"/>
+
+        <!-- Names -->
+        <module name="PackageName"/>
+        <module name="TypeName"/>
+        <module name="MemberName"/>
+        <module name="ParameterName"/>
+        <module name="LocalVariableName"/>
+        <module name="StaticVariableName"/>
+        <module name="ConstantName">
+            <!-- "log" is the one constant written in lower case, by long convention. -->
+            <property name="format" value="^(log|[A-Z][A-Z0-9]*(_[A-Z0-9]+)*)$"/>
+        </module>
+        <module name="MethodName">
+            <!-- Acceptance tests carry their criterion number: ac14_expiryAtEndOfDay. -->
+            <property name="format" value="^[a-z][a-zA-Z0-9]*(_[a-z][a-zA-Z0-9]*)?$"/>
+        </module>
+    </module>
+</module>

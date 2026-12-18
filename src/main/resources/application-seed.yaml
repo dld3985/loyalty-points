@@ -1,0 +1,9 @@
+# One-shot sample-data job: records the sample customers through the service's own
+# operations, then exits. Run with: --spring.profiles.active=seed
+# It records nothing unless loyalty.demo.sample-data is also true.
+spring:
+  main:
+    web-application-type: none
+  datasource:
+    hikari:
+      maximum-pool-size: 2

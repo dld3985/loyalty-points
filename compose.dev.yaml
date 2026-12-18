@@ -1,0 +1,17 @@
+# For running or debugging the service on this machine, outside its container, against the
+# stack's database:
+#
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --wait
+#
+# It publishes PostgreSQL on 127.0.0.1 and nothing else. The stack by itself publishes no
+# database port: start it without this file when the port is not needed.
+# How to start the service against it: docs/development.md.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${LOYALTY_DB_PORT:-15432}:5432"
+    # The backend network is internal and cannot publish a port; this one can.
+    networks: [backend, dev]
+
+networks:
+  dev: {}

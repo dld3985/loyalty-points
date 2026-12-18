@@ -1,0 +1,2032 @@
+openapi: 3.0.3
+info:
+  title: loyalty-points
+  version: 0.1.0
+  description: |
+    Retail loyalty backend: earn points on purchases, check the balance and tier, redeem
+    rewards, refund purchases. Points expire; expired points are never counted or spent.
+
+    **Trying it from this page.** With the Compose stack running, open
+    `http://127.0.0.1:18081`, keep the first server ("this page's own origin") selected, and
+    run the operations top to bottom with their example values: purchase, balance, tier,
+    rewards, redeem, refund. Every value can be changed before pressing *Execute*. Then read
+    what was recorded under **History**: the activity first, then the grants of points, the
+    debt and the journal. **Customers** lists every customer id, to find one again.
+
+    **Sample customers.** Five are already recorded, to look at before recording anything:
+    `sample-ava` (just joined), `sample-ben` (Silver, two redemptions), `sample-cara`
+    (Platinum), `sample-dev` (owes points after a refund) and `sample-eli` (points that
+    expired). Put one in `customerId`, under History for instance. They are ordinary
+    customers and can be used in any operation.
+
+    What you record is kept in the database: it is still there after the page is reloaded,
+    after the stack is restarted, and after `docker compose down`. Only
+    `docker compose down -v` removes it. The page itself remembers nothing: a reload puts the
+    example values back in the fields.
+
+    The example values work once. Purchase ids and refund ids are unique across all
+    customers, so for another run change the customer id, `order-5001` and `refund-5001`
+    (sending them unchanged for a different customer is answered `409 PURCHASE_CONFLICT`).
+
+    **No authentication.** Anyone who can reach the service can act for any customer. This
+    is a local development build; see `docs/security.md`.
+
+    **Repeating a request is safe.** A purchase is identified by its `purchaseId`, a refund by
+    its `refundId` and a redemption by its `Idempotency-Key`. Sending one again returns the
+    original result with status 200 and `replayed: true`, and changes nothing. The same id
+    with different content is refused with 409.
+
+    **Errors.** Every failure, including one the server refuses before it reaches the
+    application, is an RFC 9457 problem document (`application/problem+json`) with a stable
+    `code` and a `correlationId`. Each operation lists the codes it can return. The same id is
+    in the `X-Correlation-Id` response header of every response, successful or not. Quote it
+    when reporting a problem: it identifies the request in the service's logs. A problem
+    document never contains internal detail.
+
+    Any operation can also return `400 MALFORMED_REQUEST` for a request the server cannot
+    parse, `406 NOT_ACCEPTABLE` if the `Accept` header rules out JSON, `500 INTERNAL_ERROR`,
+    and `503 SERVICE_UNAVAILABLE` with `Retry-After` when the database is busy or unreachable.
+
+    **Values.** Points are whole numbers. Amounts are decimal numbers in the deployment's one
+    currency (USD unless configured otherwise), with at most that currency's decimal places.
+    Times are UTC instants in ISO 8601.
+
+    Health is not part of this API: `GET /actuator/health` on the plain HTTP port.
+
+    **Reading history.** The history views return up to `limit` records (50 unless given,
+    200 at most), newest first. When more remain the answer has `nextBefore`; send it as
+    `before` to get the next page. Reading changes nothing.
+
+    This description is maintained by hand alongside the code. Tests check that it lists
+    exactly the routes and error codes the service has, and that real answers have the
+    fields it documents.
+servers:
+  - url: /
+    description: This page's own origin (Swagger UI in the Compose stack, http://127.0.0.1:18081)
+  - url: http://127.0.0.1:18080
+    description: Local Compose stack (plain HTTP, loopback only)
+  - url: https://localhost:18443
+    description: Local Compose stack through the TLS proxy
+# No authentication exists in this build. Stated explicitly rather than left out.
+security: []
+tags:
+  - name: Program
+    description: >
+      What this deployment's program is: its name, how points are earned and expire, its
+      tiers. Read it once and show the customer the program's own words.
+  - name: Purchases
+    description: Earning points
+  - name: Balance and tier
+    description: What a customer has, owes, and has qualified for
+  - name: Rewards
+    description: The catalog, and spending points
+  - name: Refunds
+    description: Taking a purchase back, and the points with it
+  - name: History
+    description: >
+      What is recorded for a customer, read-only and newest first. Start with the activity;
+      the other views show the same history one kind of record at a time.
+  - name: Customers
+    description: Finding customers to look at. For demonstrations; off unless the deployment switches it on.
+paths:
+  /api/v1/customers/{customerId}/activity:
+    get:
+      tags: [History]
+      operationId: listActivity
+      summary: Everything that changed the customer's points, in words
+      description: |
+        The journal entries, each with the purchase, reward or refund behind it and a
+        sentence describing it. A `REFUND` entry carries both the refund and the purchase it
+        refunded. This is the view to read first; the others show the same history one kind
+        of record at a time.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId`, `limit` or `before` breaks its rule; `violations` names it |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Before'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: One page of activity
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityHistory'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/purchases:
+    post:
+      tags: [Purchases]
+      operationId: recordPurchase
+      summary: Record a purchase and earn points
+      description: |
+        Earns one point per whole currency unit, rounded down per purchase: 50.99 earns 50,
+        0.99 earns 0. The customer is created by their first purchase. The points expire 12
+        calendar months later, at the end of that day (`expiresAt`, exclusive).
+
+        If the customer owes points after a refund, the points earned go to that debt first
+        (`pointsAppliedToDebt`).
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | A field breaks a rule; `violations` names the first one found |
+        | 400 | `MALFORMED_REQUEST` | The body is not JSON, has an unknown field, or is missing |
+        | 409 | `PURCHASE_CONFLICT` | This `purchaseId` was already recorded with a different amount, customer or `occurredAt` |
+        | 413 | `PAYLOAD_TOO_LARGE` | The body is over 16 KB |
+        | 415 | `UNSUPPORTED_MEDIA_TYPE` | The body is not `application/json` |
+        | 422 | `CURRENCY_NOT_SUPPORTED` | `currency` is not the deployment's currency |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseRequest'
+            example:
+              purchaseId: order-5001
+              amount: 620.00
+              currency: USD
+      responses:
+        '201':
+          description: Purchase recorded
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseResult'
+        '200':
+          description: Identical purchase already recorded; the original result, with `replayed` true
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/WrongCurrency'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    get:
+      tags: [History]
+      operationId: listPurchases
+      summary: The customer's purchases, newest first
+      description: |
+        Every purchase recorded for the customer, including those too small to earn a point,
+        each with what refunds have taken from it so far.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId`, `limit` or `before` breaks its rule; `violations` names it |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Before'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: One page of purchases
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseHistory'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/balance:
+    get:
+      tags: [Balance and tier]
+      operationId: getBalance
+      summary: Points available right now, and points owed
+      description: |
+        `availablePoints` counts unexpired, unspent points, worked out at the moment of the
+        request. `debtPoints` is what refunds left owing. `netPoints` is available less debt
+        and is negative while the customer owes points.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId` does not match its pattern |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Balance
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/tier:
+    get:
+      tags: [Balance and tier]
+      operationId: getTier
+      summary: Tier status right now
+      description: |
+        Decided from qualifying points: the points earned by purchases recorded in the last 12
+        calendar months, less what refunds of those purchases reversed. Spending points does
+        not lower them.
+
+        The tiers are the program's own: their names, their number and what each takes are
+        read from `GET /api/v1/program`, never assumed. The example program has Silver from
+        500, Gold from 2,000 and Platinum from 5,000. `tier` is absent while the customer is
+        below the program's lowest tier, and in a program that has none.
+
+        Worked out when read, so a tier is lost as soon as the purchases behind it leave the
+        window or are refunded. A tier is status only and does not change how points are earned.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId` does not match its pattern |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Tier
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TierResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/program:
+    get:
+      tags: [Program]
+      operationId: getProgram
+      summary: The program this deployment runs
+      description: |
+        The program's name, its currency, how points are earned and when they expire, and
+        its tiers by name. A front end that reads this has no need to carry any of it: the
+        same service runs a coffee shop's stars and an airline's miles, and says which.
+
+        The rewards are listed separately, by `GET /api/v1/rewards`.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: The program
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Program'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/rewards:
+    get:
+      tags: [Rewards]
+      operationId: listRewards
+      summary: List the rewards that can currently be redeemed
+      description: |
+        Active rewards, cheapest first. Discontinued rewards are not listed. The catalog is
+        the program's own, set in its configuration; there is no operation to change it.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Active rewards, cheapest first
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RewardList'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/grants:
+    get:
+      tags: [History]
+      operationId: listGrants
+      summary: The points each purchase earned, and where they went
+      description: |
+        Each purchase that earned points created one grant. A grant shows what was earned, what
+        is left, and what took the rest, so every balance can be explained grant by grant:
+
+        `points` = `remainingPoints` + `redeemedPoints` + `refundedPoints` + `debtRepaidPoints`
+
+        | `status` | Meaning |
+        |---|---|
+        | `AVAILABLE` | Points are left and have not expired. These are what the balance counts |
+        | `USED_UP` | Nothing is left |
+        | `EXPIRED` | Points were left when the grant expired. They are lost, and not in the balance |
+
+        `expiresAt` is the expiry in force, the one the balance uses. Newest first, like the
+        other histories, not in the order redemptions consume them (closest to expiry first).
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId`, `limit` or `before` breaks its rule; `violations` names it |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Before'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: One page of grants
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrantHistory'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/redemptions:
+    post:
+      tags: [Rewards]
+      operationId: redeemReward
+      summary: Redeem a reward
+      description: |
+        Spends points closest to expiry first and never more than are available;
+        `allocations` shows which grants supplied them. Nothing can be redeemed while the
+        customer owes points.
+
+        The `Idempotency-Key` is the caller's own id for this redemption, unique per customer.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `IDEMPOTENCY_KEY_REQUIRED` | The `Idempotency-Key` header is missing |
+        | 400 | `VALIDATION_FAILED` | A field or the key breaks a rule; `violations` names it |
+        | 400 | `MALFORMED_REQUEST` | The body is not JSON, has an unknown field, or is missing |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+        | 404 | `REWARD_NOT_FOUND` | No reward has this code |
+        | 409 | `INSUFFICIENT_POINTS` | The reward costs more than is available; `availablePoints` and `requiredPoints` say by how much |
+        | 409 | `REWARD_UNAVAILABLE` | The reward exists but is discontinued |
+        | 409 | `IDEMPOTENCY_KEY_CONFLICT` | This key was already used for a different reward |
+        | 413 | `PAYLOAD_TOO_LARGE` | The body is over 16 KB |
+        | 415 | `UNSUPPORTED_MEDIA_TYPE` | The body is not `application/json` |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: The caller's id for this redemption. Repeating it with the same reward is safe.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._:-]{1,100}$'
+          example: redeem-5001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedemptionRequest'
+            example:
+              rewardCode: tote-bag
+      responses:
+        '201':
+          description: Reward redeemed
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedemptionResult'
+        '200':
+          description: Same key and reward already redeemed; the original result, with `replayed` true
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedemptionResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    get:
+      tags: [History]
+      operationId: listRedemptions
+      summary: The customer's redemptions, newest first
+      description: |
+        Every reward the customer redeemed, with the `Idempotency-Key` it was made under and
+        the grants it drew from, closest to expiry first.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId`, `limit` or `before` breaks its rule; `violations` names it |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Before'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: One page of redemptions
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedemptionHistory'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/purchases/{purchaseId}/refunds:
+    post:
+      tags: [Refunds]
+      operationId: refundPurchase
+      summary: Refund all or part of a purchase
+      description: |
+        A purchase is worth the points its amount net of refunds would earn, rounded down as
+        when it was earned. Any number of partial refunds is allowed, up to the purchase
+        amount. Example: 50.99 earned 50 points; refunding 0.99 leaves 50.00 and reverses
+        nothing; refunding a further 1.00 leaves 49.00 and reverses 1 point.
+
+        The points a refund reverses are found in this order, reported in `breakdown`:
+
+        1. the purchase's own points that are still unspent (`fromThisPurchase`); if those had
+           already expired, nothing more is owed for them (`alreadyExpired`);
+        2. the customer's other available points, closest to expiry first (`fromOtherPoints`);
+        3. whatever is still missing becomes debt (`addedToDebt`), which later purchases pay off
+           before their points can be spent.
+
+        A refund also lowers the customer's tier, for the 12 months in which the purchase was made.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | A field breaks a rule; `violations` names the first one found |
+        | 400 | `MALFORMED_REQUEST` | The body is not JSON, has an unknown field, or is missing |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+        | 404 | `PURCHASE_NOT_FOUND` | No such purchase, or it belongs to another customer |
+        | 409 | `REFUND_EXCEEDS_PURCHASE` | `amount` is more than is left of the purchase; `refundableAmount` says how much is |
+        | 409 | `REFUND_CONFLICT` | This `refundId` was already used for a different refund |
+        | 413 | `PAYLOAD_TOO_LARGE` | The body is over 16 KB |
+        | 415 | `UNSUPPORTED_MEDIA_TYPE` | The body is not `application/json` |
+        | 422 | `CURRENCY_NOT_SUPPORTED` | `currency` is not the deployment's currency |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - name: purchaseId
+          in: path
+          required: true
+          description: The id the purchase was recorded with
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._:-]{1,100}$'
+          example: order-5001
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+            example:
+              refundId: refund-5001
+              amount: 620.00
+              currency: USD
+      responses:
+        '201':
+          description: Refund recorded
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundResult'
+        '200':
+          description: Identical refund already recorded; the original result, with `replayed` true
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundResult'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/WrongCurrency'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/refunds:
+    get:
+      tags: [History]
+      operationId: listRefunds
+      summary: The customer's refunds, newest first
+      description: |
+        Every refund recorded for the customer: the purchase it refunded, the points it
+        reversed, where they were found, and the grants it took them from. Points that became
+        debt come from no grant.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId`, `limit` or `before` breaks its rule; `violations` names it |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Before'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: One page of refunds
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundHistory'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/debt:
+    get:
+      tags: [History]
+      operationId: listDebt
+      summary: How the customer came to owe points, and what paid them off
+      description: |
+        One entry each time a refund left points owing (`OWED`, positive) and each time
+        points earned later paid some off (`REPAID`, negative). The entries of a customer add
+        up to `debtPoints` in the balance. Most customers have none.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId`, `limit` or `before` breaks its rule; `violations` names it |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Before'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: One page of debt entries
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DebtHistory'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers/{customerId}/ledger:
+    get:
+      tags: [History]
+      operationId: listLedger
+      summary: The journal of the customer's points, as stored
+      description: |
+        One signed entry for each time points were earned (`EARN`, positive), spent
+        (`REDEEM`, negative) or reversed by a refund (`REFUND`, negative), with the ids of
+        what caused it. Entries are only ever added. The activity view is the same entries
+        with their causes spelled out.
+
+        What the entries do not record: a purchase that earned no points; points that expire
+        (they stop counting and nothing is written); and debt being paid off, which moves
+        points the journal has already counted. So the entries add up to the points still in
+        the customer's grants less the points owed, which is `netPoints` until points expire.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `customerId`, `limit` or `before` breaks its rule; `violations` names it |
+        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
+      parameters:
+        - $ref: '#/components/parameters/CustomerId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Before'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: One page of journal entries
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerHistory'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/customers:
+    get:
+      tags: [Customers]
+      operationId: listCustomers
+      summary: List every customer id (demonstration only)
+      description: |
+        Every customer, in id order, so a demonstration can be browsed without remembering
+        ids. A customer is an id and the time of their first purchase; nothing else is held
+        about them.
+
+        **Off unless the deployment switches it on** (`LOYALTY_DEMO_CUSTOMER_LIST=true`, which
+        the local Compose stack does). It lets a caller enumerate customers, which no
+        customer-facing API should. Where it is off, this route answers `404 NOT_FOUND`
+        with the same document as a route that does not exist.
+
+        | Status | `code` | When |
+        |---|---|---|
+        | 400 | `VALIDATION_FAILED` | `limit` or `after` breaks its rule; `violations` names it |
+        | 404 | `NOT_FOUND` | The deployment has not switched the list on |
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - name: after
+          in: query
+          required: false
+          description: >
+            Continue after this customer id: the `nextAfter` of the page before. Leave empty
+            for the first page.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._-]{1,64}$'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: One page of customers
+          headers:
+            X-Correlation-Id:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerList'
+        '400':
+          $ref: '#/components/responses/Invalid'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '500':
+          $ref: '#/components/responses/Failed'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  parameters:
+    CustomerId:
+      name: customerId
+      in: path
+      required: true
+      description: >
+        The customer's id, chosen by the caller. A customer exists from their first purchase.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9._-]{1,64}$'
+      example: demo-1
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >
+        Optional id of the caller's own choosing, to tie this request to the caller's records.
+        Used as the correlation id if it matches the pattern; otherwise ignored and one is generated.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9._-]{8,64}$'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: How many records to return, from 1 to 200. 50 if not given.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Before:
+      name: before
+      in: query
+      required: false
+      description: >
+        Continue from where a page ended: the `nextBefore` of the page before. Leave empty for
+        the newest records. Pages do not shift when something new is recorded meanwhile.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+  headers:
+    CorrelationId:
+      description: The id of this request in the service's logs
+      schema:
+        type: string
+  responses:
+    Invalid:
+      description: The request was understood but breaks a rule, or could not be parsed. See the operation for the codes.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:loyalty-points:problem:validation-failed
+            title: Request validation failed
+            status: 400
+            detail: One or more fields are invalid
+            code: VALIDATION_FAILED
+            correlationId: cf44a943-da4d-444d-a821-99b82f9c9f15
+            violations:
+              - field: amount
+                message: must have at most 2 decimal places for USD
+    NotFound:
+      description: The customer, purchase or reward does not exist. See the operation for the codes.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:loyalty-points:problem:customer-not-found
+            title: Customer not found
+            status: 404
+            detail: No customer with id demo-1
+            code: CUSTOMER_NOT_FOUND
+            correlationId: bc182658-69c7-441c-ba28-b55b3a5db3d5
+    NotAcceptable:
+      description: The `Accept` header rules out `application/json`. Code NOT_ACCEPTABLE.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: The request is valid but cannot be carried out as things stand. See the operation for the codes.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:loyalty-points:problem:insufficient-points
+            title: Insufficient available points
+            status: 409
+            detail: This reward costs 300 points; 0 are available
+            code: INSUFFICIENT_POINTS
+            correlationId: 163a15d4-8247-45b6-be4e-2d137d013e10
+            requiredPoints: 300
+            availablePoints: 0
+    TooLarge:
+      description: The request body is over the limit (16 KB as shipped). Code PAYLOAD_TOO_LARGE.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMedia:
+      description: The request body is not `application/json`. Code UNSUPPORTED_MEDIA_TYPE.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    WrongCurrency:
+      description: The currency is not the one this deployment accepts. Code CURRENCY_NOT_SUPPORTED.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Failed:
+      description: The service failed. Nothing was stored. Code INTERNAL_ERROR.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: >
+        The service could not reach or was kept waiting by its database. Nothing was stored.
+        Every write is idempotent, so repeating the same request is safe. Code SERVICE_UNAVAILABLE.
+      headers:
+        X-Correlation-Id:
+          $ref: '#/components/headers/CorrelationId'
+        Retry-After:
+          description: Seconds to wait before retrying
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:loyalty-points:problem:service-unavailable
+            title: Service temporarily unavailable
+            status: 503
+            detail: Please retry shortly
+            code: SERVICE_UNAVAILABLE
+            correlationId: 4cf5e481-0192-4387-8f2e-73392677dcfe
+  schemas:
+    PurchaseRequest:
+      type: object
+      additionalProperties: false
+      required: [purchaseId, amount, currency]
+      properties:
+        purchaseId:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{1,100}$'
+          description: The caller's id for the purchase, unique across all customers. Repeating it is safe.
+        amount:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          description: >
+            Greater than zero; at most the currency's decimal places (2 for USD); at most
+            1,000,000 as shipped.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: ISO 4217 code. Must be the deployment's one currency (USD unless configured otherwise).
+        occurredAt:
+          type: string
+          format: date-time
+          description: >
+            When the purchase happened, for audit only. Not more than 5 minutes in the future.
+            It does not start the expiry clock (the time of recording does) and is not returned.
+    PurchaseResult:
+      type: object
+      required: [purchaseId, customerId, amount, currency, pointsEarned, earnRule, recordedAt, pointsAppliedToDebt, replayed]
+      properties:
+        purchaseId:
+          type: string
+        customerId:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        pointsEarned:
+          type: integer
+          format: int64
+        earnRule:
+          type: string
+          description: The rule that turned the amount into points, kept for audit
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the purchase was recorded. The expiry clock starts here.
+        expiresAt:
+          type: string
+          format: date-time
+          description: The points are usable strictly before this instant. Absent when no points were earned.
+        expiryPolicy:
+          type: object
+          description: The expiry rule applied to these points. Absent when no points were earned.
+          required: [code, version, zone, monthEndRule]
+          properties:
+            code:
+              type: string
+            version:
+              type: integer
+            zone:
+              type: string
+            monthEndRule:
+              type: string
+              enum: [CLAMP, ROLL_FORWARD]
+        pointsAppliedToDebt:
+          type: integer
+          format: int64
+          description: How many of the points earned went to paying off points owed after a refund
+        replayed:
+          type: boolean
+          description: True when this purchase had already been recorded and nothing changed
+      example:
+        purchaseId: order-5001
+        customerId: demo-1
+        amount: 620.00
+        currency: USD
+        pointsEarned: 620
+        earnRule: FLOOR_PER_PURCHASE/1-per-USD/v1
+        recordedAt: '2026-12-18T01:50:25.429567Z'
+        expiresAt: '2027-12-19T00:00:00Z'
+        expiryPolicy:
+          code: CALENDAR_12M_END_OF_DAY
+          version: 1
+          zone: UTC
+          monthEndRule: CLAMP
+        pointsAppliedToDebt: 0
+        replayed: false
+    BalanceResult:
+      type: object
+      required: [customerId, availablePoints, debtPoints, netPoints, asOf]
+      properties:
+        customerId:
+          type: string
+        availablePoints:
+          type: integer
+          format: int64
+          description: Unexpired, unspent points
+        debtPoints:
+          type: integer
+          format: int64
+          description: Points owed after refunds; zero for most customers
+        netPoints:
+          type: integer
+          format: int64
+          description: availablePoints less debtPoints; negative while points are owed
+        asOf:
+          type: string
+          format: date-time
+        nextExpiry:
+          type: object
+          description: The points that expire soonest. Absent when there are none.
+          required: [points, expiresAt]
+          properties:
+            points:
+              type: integer
+              format: int64
+            expiresAt:
+              type: string
+              format: date-time
+      example:
+        customerId: demo-1
+        availablePoints: 620
+        debtPoints: 0
+        netPoints: 620
+        asOf: '2026-12-18T01:50:25.497629Z'
+        nextExpiry:
+          points: 620
+          expiresAt: '2027-12-19T00:00:00Z'
+    TierResult:
+      type: object
+      required: [customerId, qualifyingPoints, qualifyingSince, asOf]
+      properties:
+        customerId:
+          type: string
+        tier:
+          type: string
+          description: >
+            The name of the tier held, one of the program's own. Absent below the lowest tier,
+            and in a program without tiers.
+        qualifyingPoints:
+          type: integer
+          format: int64
+          description: Points earned by purchases in the window, less what refunds of them reversed
+        qualifyingSince:
+          type: string
+          format: date-time
+          description: Purchases recorded after this instant count
+        asOf:
+          type: string
+          format: date-time
+        nextTier:
+          type: object
+          description: The tier above and what it still needs. Absent at the highest tier, and in a program without tiers.
+          required: [tier, pointsNeeded]
+          properties:
+            tier:
+              type: string
+            pointsNeeded:
+              type: integer
+              format: int64
+      example:
+        customerId: demo-1
+        tier: Silver
+        qualifyingPoints: 620
+        qualifyingSince: '2025-12-18T01:50:25.527420Z'
+        asOf: '2026-12-18T01:50:25.527420Z'
+        nextTier:
+          tier: Gold
+          pointsNeeded: 1380
+    RewardList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Cheapest first. Empty in a program that offers no rewards.
+          items:
+            $ref: '#/components/schemas/Reward'
+      example:
+        items:
+          - code: free-coffee
+            name: Free coffee
+            costPoints: 50
+          - code: free-lunch
+            name: Free lunch
+            costPoints: 150
+          - code: tote-bag
+            name: Tote bag
+            costPoints: 300
+    Program:
+      type: object
+      description: The program this deployment runs. Nothing in it is fixed by the service.
+      required: [name, currency, earning, expiry, tiers]
+      properties:
+        name:
+          type: string
+          description: What the program is called
+        currency:
+          type: string
+          description: The one currency purchases are accepted in (ISO 4217)
+        earning:
+          type: object
+          required: [pointsPerUnit, rule]
+          properties:
+            pointsPerUnit:
+              type: integer
+              format: int64
+              description: Whole points per whole currency unit, rounded down per purchase
+            rule:
+              type: string
+              description: The name of the rule, as stored with every purchase
+        expiry:
+          type: object
+          required: [policy, zone, monthEndRule, policyChangeMode]
+          properties:
+            policy:
+              type: string
+              description: The expiry offering in force for points earned now
+            zone:
+              type: string
+              description: The time zone of calendar arithmetic and of "end of day"
+            monthEndRule:
+              type: string
+              enum: [CLAMP, ROLL_FORWARD]
+            policyChangeMode:
+              type: string
+              enum: [PROSPECTIVE, RETROACTIVE]
+        tiers:
+          type: object
+          required: [windowMonths, levels]
+          properties:
+            windowMonths:
+              type: integer
+              description: How far back purchases count towards a tier
+            levels:
+              type: array
+              description: Lowest first. Empty in a program without tiers.
+              items:
+                type: object
+                required: [name, minimumPoints]
+                properties:
+                  name:
+                    type: string
+                  minimumPoints:
+                    type: integer
+                    format: int64
+                    description: Qualifying points from which a customer holds this tier
+      example:
+        name: Example Rewards
+        currency: USD
+        earning:
+          pointsPerUnit: 1
+          rule: FLOOR_PER_PURCHASE/1-per-USD/v1
+        expiry:
+          policy: CALENDAR_12M_END_OF_DAY
+          zone: UTC
+          monthEndRule: CLAMP
+          policyChangeMode: PROSPECTIVE
+        tiers:
+          windowMonths: 12
+          levels:
+            - name: Silver
+              minimumPoints: 500
+            - name: Gold
+              minimumPoints: 2000
+            - name: Platinum
+              minimumPoints: 5000
+    Reward:
+      type: object
+      required: [code, name, costPoints]
+      properties:
+        code:
+          type: string
+          description: What to send as `rewardCode` when redeeming
+        name:
+          type: string
+        costPoints:
+          type: integer
+          format: int64
+    RedemptionRequest:
+      type: object
+      additionalProperties: false
+      required: [rewardCode]
+      properties:
+        rewardCode:
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: A `code` from the rewards list
+    RedemptionResult:
+      type: object
+      required: [redemptionId, customerId, rewardCode, pointsSpent, redeemedAt, allocations, availablePoints, replayed]
+      properties:
+        redemptionId:
+          type: integer
+          format: int64
+        customerId:
+          type: string
+        rewardCode:
+          type: string
+        pointsSpent:
+          type: integer
+          format: int64
+        redeemedAt:
+          type: string
+          format: date-time
+        allocations:
+          type: array
+          description: Which grants supplied the points, closest to expiry first
+          items:
+            type: object
+            required: [grantId, points, expiresAt]
+            properties:
+              grantId:
+                type: integer
+                format: int64
+              points:
+                type: integer
+                format: int64
+              expiresAt:
+                type: string
+                format: date-time
+        availablePoints:
+          type: integer
+          format: int64
+          description: Balance at the time of this response
+        replayed:
+          type: boolean
+          description: True when this redemption had already been made and nothing changed
+      example:
+        redemptionId: 1
+        customerId: demo-1
+        rewardCode: tote-bag
+        pointsSpent: 300
+        redeemedAt: '2026-12-18T01:50:25.558554Z'
+        allocations:
+          - grantId: 1
+            points: 300
+            expiresAt: '2027-12-19T00:00:00Z'
+        availablePoints: 320
+        replayed: false
+    RefundRequest:
+      type: object
+      additionalProperties: false
+      required: [refundId, amount, currency]
+      properties:
+        refundId:
+          type: string
+          pattern: '^[A-Za-z0-9._:-]{1,100}$'
+          description: The caller's id for this refund, unique across all customers. Repeating it is safe.
+        amount:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          description: Greater than zero and no more than is left of the purchase
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: ISO 4217 code. Must be the deployment's one currency.
+    RefundResult:
+      type: object
+      required: [refundId, purchaseId, customerId, amount, currency, refundedTotal, purchaseAmount, pointsReversed,
+                 breakdown, availablePoints, debtPoints, refundedAt, replayed]
+      properties:
+        refundId:
+          type: string
+        purchaseId:
+          type: string
+        customerId:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        refundedTotal:
+          type: number
+          description: Everything refunded of this purchase so far, this refund included
+        purchaseAmount:
+          type: number
+        pointsReversed:
+          type: integer
+          format: int64
+          description: Points the purchase stopped being worth
+        breakdown:
+          type: object
+          description: Where the reversed points were found. The four add up to pointsReversed.
+          required: [fromThisPurchase, alreadyExpired, fromOtherPoints, addedToDebt]
+          properties:
+            fromThisPurchase:
+              type: integer
+              format: int64
+              description: The purchase's own unspent points
+            alreadyExpired:
+              type: integer
+              format: int64
+              description: The purchase's own points that had expired unused; nothing is owed for them
+            fromOtherPoints:
+              type: integer
+              format: int64
+              description: The customer's other available points, closest to expiry first
+            addedToDebt:
+              type: integer
+              format: int64
+              description: Still owed; paid off by later purchases
+        availablePoints:
+          type: integer
+          format: int64
+          description: Balance at the time of this response
+        debtPoints:
+          type: integer
+          format: int64
+          description: Points owed at the time of this response
+        refundedAt:
+          type: string
+          format: date-time
+        replayed:
+          type: boolean
+          description: True when this refund had already been recorded and nothing changed
+      example:
+        refundId: refund-5001
+        purchaseId: order-5001
+        customerId: demo-1
+        amount: 620.00
+        currency: USD
+        refundedTotal: 620.00
+        purchaseAmount: 620.00
+        pointsReversed: 620
+        breakdown:
+          fromThisPurchase: 320
+          alreadyExpired: 0
+          fromOtherPoints: 0
+          addedToDebt: 300
+        availablePoints: 0
+        debtPoints: 300
+        refundedAt: '2026-12-18T01:50:25.589694Z'
+        replayed: false
+    Allocation:
+      type: object
+      description: Points taken from one grant
+      required: [grantId, points, expiresAt]
+      properties:
+        grantId:
+          type: integer
+          format: int64
+          description: The grant, as listed by the grants view
+        points:
+          type: integer
+          format: int64
+        expiresAt:
+          type: string
+          format: date-time
+          description: When that grant expires
+    PurchaseHistory:
+      type: object
+      required: [customerId, asOf, items]
+      properties:
+        customerId:
+          type: string
+        asOf:
+          type: string
+          format: date-time
+          description: When this page was read
+        items:
+          type: array
+          description: Newest first
+          items:
+            $ref: '#/components/schemas/PurchaseRecord'
+        nextBefore:
+          type: integer
+          format: int64
+          description: Send as `before` for the next page. Absent on the last page.
+      example:
+        customerId: demo-1
+        asOf: '2026-12-18T01:50:26.104233Z'
+        items:
+          - purchaseId: order-5001
+            amount: 620.00
+            currency: USD
+            recordedAt: '2026-12-18T01:50:25.429567Z'
+            pointsEarned: 620
+            earnRule: FLOOR_PER_PURCHASE/1-per-USD/v1
+            refundedAmount: 620.00
+            pointsReversed: 620
+    PurchaseRecord:
+      type: object
+      required: [purchaseId, amount, currency, recordedAt, pointsEarned, earnRule, refundedAmount, pointsReversed]
+      properties:
+        purchaseId:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+          description: When the caller said the purchase happened. Absent if the caller did not say.
+        recordedAt:
+          type: string
+          format: date-time
+          description: When the purchase was recorded. The expiry clock started here. The same value as in the answer to recording it.
+        pointsEarned:
+          type: integer
+          format: int64
+          description: What the purchase earned when it was recorded; refunds do not change this figure
+        earnRule:
+          type: string
+        refundedAmount:
+          type: number
+          description: Everything refunded of this purchase so far; zero if nothing
+        pointsReversed:
+          type: integer
+          format: int64
+          description: Points refunds of this purchase have reversed so far
+    GrantHistory:
+      type: object
+      required: [customerId, asOf, items]
+      properties:
+        customerId:
+          type: string
+        asOf:
+          type: string
+          format: date-time
+          description: When this page was read. Each grant's `status` is as of this instant.
+        items:
+          type: array
+          description: Newest first
+          items:
+            $ref: '#/components/schemas/Grant'
+        nextBefore:
+          type: integer
+          format: int64
+          description: Send as `before` for the next page. Absent on the last page.
+      example:
+        customerId: demo-1
+        asOf: '2026-12-18T01:50:26.104233Z'
+        items:
+          - grantId: 1
+            purchaseId: order-5001
+            points: 620
+            remainingPoints: 0
+            status: USED_UP
+            redeemedPoints: 300
+            refundedPoints: 320
+            debtRepaidPoints: 0
+            earnedAt: '2026-12-18T01:50:25.429567Z'
+            expiresAt: '2027-12-19T00:00:00Z'
+            expiryPolicy:
+              code: CALENDAR_12M_END_OF_DAY
+              version: 1
+              zone: UTC
+              monthEndRule: CLAMP
+    Grant:
+      type: object
+      description: The points one purchase earned. points = remainingPoints + redeemedPoints + refundedPoints + debtRepaidPoints.
+      required: [grantId, purchaseId, points, remainingPoints, status, redeemedPoints, refundedPoints,
+                 debtRepaidPoints, earnedAt, expiresAt, expiryPolicy]
+      properties:
+        grantId:
+          type: integer
+          format: int64
+          description: The grant's id; redemptions and refunds name the grants they took from by it
+        purchaseId:
+          type: string
+          description: The purchase that earned the points
+        points:
+          type: integer
+          format: int64
+          description: What was granted
+        remainingPoints:
+          type: integer
+          format: int64
+          description: What is left. Counted in the balance only while `status` is AVAILABLE.
+        status:
+          type: string
+          enum: [AVAILABLE, USED_UP, EXPIRED]
+        redeemedPoints:
+          type: integer
+          format: int64
+          description: Spent on rewards
+        refundedPoints:
+          type: integer
+          format: int64
+          description: Taken back by refunds, of this purchase or of another
+        debtRepaidPoints:
+          type: integer
+          format: int64
+          description: Went to paying off points owed after a refund
+        earnedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: The points are usable strictly before this instant
+        expiryPolicy:
+          type: object
+          description: The expiry rule in force when the points were earned
+          required: [code, version, zone, monthEndRule]
+          properties:
+            code:
+              type: string
+            version:
+              type: integer
+            zone:
+              type: string
+            monthEndRule:
+              type: string
+              enum: [CLAMP, ROLL_FORWARD]
+    RedemptionHistory:
+      type: object
+      required: [customerId, asOf, items]
+      properties:
+        customerId:
+          type: string
+        asOf:
+          type: string
+          format: date-time
+          description: When this page was read
+        items:
+          type: array
+          description: Newest first
+          items:
+            $ref: '#/components/schemas/RedemptionRecord'
+        nextBefore:
+          type: integer
+          format: int64
+          description: Send as `before` for the next page. Absent on the last page.
+      example:
+        customerId: demo-1
+        asOf: '2026-12-18T01:50:26.104233Z'
+        items:
+          - redemptionId: 1
+            rewardCode: tote-bag
+            pointsSpent: 300
+            idempotencyKey: redeem-5001
+            redeemedAt: '2026-12-18T01:50:25.558554Z'
+            allocations:
+              - grantId: 1
+                points: 300
+                expiresAt: '2027-12-19T00:00:00Z'
+    RedemptionRecord:
+      type: object
+      required: [redemptionId, rewardCode, pointsSpent, idempotencyKey, redeemedAt, allocations]
+      properties:
+        redemptionId:
+          type: integer
+          format: int64
+        rewardCode:
+          type: string
+        pointsSpent:
+          type: integer
+          format: int64
+        idempotencyKey:
+          type: string
+          description: The `Idempotency-Key` the redemption was made under
+        redeemedAt:
+          type: string
+          format: date-time
+        allocations:
+          type: array
+          description: Which grants supplied the points, closest to expiry first
+          items:
+            $ref: '#/components/schemas/Allocation'
+    RefundHistory:
+      type: object
+      required: [customerId, asOf, items]
+      properties:
+        customerId:
+          type: string
+        asOf:
+          type: string
+          format: date-time
+          description: When this page was read
+        items:
+          type: array
+          description: Newest first
+          items:
+            $ref: '#/components/schemas/RefundRecord'
+        nextBefore:
+          type: integer
+          format: int64
+          description: Send as `before` for the next page. Absent on the last page.
+      example:
+        customerId: demo-1
+        asOf: '2026-12-18T01:50:26.104233Z'
+        items:
+          - refundId: refund-5001
+            purchaseId: order-5001
+            amount: 620.00
+            currency: USD
+            pointsReversed: 620
+            breakdown:
+              fromThisPurchase: 320
+              alreadyExpired: 0
+              fromOtherPoints: 0
+              addedToDebt: 300
+            refundedAt: '2026-12-18T01:50:25.589694Z'
+            allocations:
+              - grantId: 1
+                points: 320
+                expiresAt: '2027-12-19T00:00:00Z'
+    RefundRecord:
+      type: object
+      required: [refundId, purchaseId, amount, currency, pointsReversed, breakdown, refundedAt, allocations]
+      properties:
+        refundId:
+          type: string
+        purchaseId:
+          type: string
+          description: The purchase that was refunded
+        amount:
+          type: number
+        currency:
+          type: string
+        pointsReversed:
+          type: integer
+          format: int64
+          description: Points the purchase stopped being worth
+        breakdown:
+          type: object
+          description: Where the reversed points were found. The four add up to pointsReversed.
+          required: [fromThisPurchase, alreadyExpired, fromOtherPoints, addedToDebt]
+          properties:
+            fromThisPurchase:
+              type: integer
+              format: int64
+            alreadyExpired:
+              type: integer
+              format: int64
+            fromOtherPoints:
+              type: integer
+              format: int64
+            addedToDebt:
+              type: integer
+              format: int64
+        refundedAt:
+          type: string
+          format: date-time
+        allocations:
+          type: array
+          description: >
+            The grants the refund took points from: the purchase's own (its unspent and its
+            expired points) and any others. Points added to debt come from no grant.
+          items:
+            $ref: '#/components/schemas/Allocation'
+    DebtHistory:
+      type: object
+      required: [customerId, asOf, items]
+      properties:
+        customerId:
+          type: string
+        asOf:
+          type: string
+          format: date-time
+          description: When this page was read
+        items:
+          type: array
+          description: Newest first. Empty for a customer who has never owed points.
+          items:
+            $ref: '#/components/schemas/DebtEntry'
+        nextBefore:
+          type: integer
+          format: int64
+          description: Send as `before` for the next page. Absent on the last page.
+      example:
+        customerId: demo-1
+        asOf: '2026-12-18T01:50:26.104233Z'
+        items:
+          - entryId: 1
+            type: OWED
+            points: 300
+            refundId: refund-5001
+            createdAt: '2026-12-18T01:50:25.589694Z'
+    DebtEntry:
+      type: object
+      required: [entryId, type, points, createdAt]
+      properties:
+        entryId:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum: [OWED, REPAID]
+        points:
+          type: integer
+          format: int64
+          description: Positive when owed, negative when repaid
+        refundId:
+          type: string
+          description: With OWED. The refund that left the points owing.
+        grantId:
+          type: integer
+          format: int64
+          description: With REPAID. The grant whose points paid.
+        purchaseId:
+          type: string
+          description: With REPAID. The purchase that earned that grant.
+        createdAt:
+          type: string
+          format: date-time
+    LedgerHistory:
+      type: object
+      required: [customerId, asOf, items]
+      properties:
+        customerId:
+          type: string
+        asOf:
+          type: string
+          format: date-time
+          description: When this page was read
+        items:
+          type: array
+          description: Newest first
+          items:
+            $ref: '#/components/schemas/LedgerEntry'
+        nextBefore:
+          type: integer
+          format: int64
+          description: Send as `before` for the next page. Absent on the last page.
+      example:
+        customerId: demo-1
+        asOf: '2026-12-18T01:50:26.104233Z'
+        items:
+          - entryId: 3
+            type: REFUND
+            points: -620
+            purchaseId: order-5001
+            refundId: refund-5001
+            createdAt: '2026-12-18T01:50:25.589694Z'
+          - entryId: 2
+            type: REDEEM
+            points: -300
+            redemptionId: 1
+            createdAt: '2026-12-18T01:50:25.558554Z'
+          - entryId: 1
+            type: EARN
+            points: 620
+            purchaseId: order-5001
+            createdAt: '2026-12-18T01:50:25.429567Z'
+    LedgerEntry:
+      type: object
+      required: [entryId, type, points, createdAt]
+      properties:
+        entryId:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum: [EARN, REDEEM, REFUND]
+        points:
+          type: integer
+          format: int64
+          description: Positive for EARN, negative for REDEEM and REFUND
+        purchaseId:
+          type: string
+          description: With EARN, the purchase that earned the points. With REFUND, the purchase refunded.
+        redemptionId:
+          type: integer
+          format: int64
+          description: With REDEEM
+        refundId:
+          type: string
+          description: With REFUND
+        createdAt:
+          type: string
+          format: date-time
+    ActivityHistory:
+      type: object
+      required: [customerId, asOf, items]
+      properties:
+        customerId:
+          type: string
+        asOf:
+          type: string
+          format: date-time
+          description: When this page was read
+        items:
+          type: array
+          description: Newest first
+          items:
+            $ref: '#/components/schemas/ActivityEntry'
+        nextBefore:
+          type: integer
+          format: int64
+          description: Send as `before` for the next page. Absent on the last page.
+      example:
+        customerId: demo-1
+        asOf: '2026-12-18T01:50:26.104233Z'
+        items:
+          - entryId: 3
+            type: REFUND
+            points: -620
+            createdAt: '2026-12-18T01:50:25.589694Z'
+            description: Refund refund-5001 of 620.00 USD on purchase order-5001 reversed 620 points
+            purchase:
+              purchaseId: order-5001
+              amount: 620.00
+              currency: USD
+            refund:
+              refundId: refund-5001
+              amount: 620.00
+              currency: USD
+          - entryId: 2
+            type: REDEEM
+            points: -300
+            createdAt: '2026-12-18T01:50:25.558554Z'
+            description: Spent 300 points on Tote bag (tote-bag)
+            redemption:
+              redemptionId: 1
+              rewardCode: tote-bag
+              rewardName: Tote bag
+          - entryId: 1
+            type: EARN
+            points: 620
+            createdAt: '2026-12-18T01:50:25.429567Z'
+            description: Earned 620 points on purchase order-5001 (620.00 USD)
+            purchase:
+              purchaseId: order-5001
+              amount: 620.00
+              currency: USD
+    ActivityEntry:
+      type: object
+      required: [entryId, type, points, createdAt, description]
+      properties:
+        entryId:
+          type: integer
+          format: int64
+          description: The same id as the journal entry it describes
+        type:
+          type: string
+          enum: [EARN, REDEEM, REFUND]
+        points:
+          type: integer
+          format: int64
+          description: Positive for EARN, negative for REDEEM and REFUND
+        createdAt:
+          type: string
+          format: date-time
+        description:
+          type: string
+          description: The change in a sentence, for people. Do not parse it; the parts are in the other fields.
+        purchase:
+          type: object
+          description: With EARN, the purchase that earned the points. With REFUND, the purchase refunded.
+          required: [purchaseId, amount, currency]
+          properties:
+            purchaseId:
+              type: string
+            amount:
+              type: number
+            currency:
+              type: string
+        redemption:
+          type: object
+          description: With REDEEM
+          required: [redemptionId, rewardCode, rewardName]
+          properties:
+            redemptionId:
+              type: integer
+              format: int64
+            rewardCode:
+              type: string
+            rewardName:
+              type: string
+        refund:
+          type: object
+          description: With REFUND
+          required: [refundId, amount, currency]
+          properties:
+            refundId:
+              type: string
+            amount:
+              type: number
+              description: The amount of this refund, not of the purchase
+            currency:
+              type: string
+    CustomerList:
+      type: object
+      required: [asOf, items]
+      properties:
+        asOf:
+          type: string
+          format: date-time
+          description: When this page was read
+        items:
+          type: array
+          description: In customer id order
+          items:
+            type: object
+            required: [customerId, createdAt]
+            properties:
+              customerId:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+                description: When the customer's first purchase was recorded
+        nextAfter:
+          type: string
+          description: Send as `after` for the next page. Absent on the last page.
+      example:
+        asOf: '2026-12-18T01:50:26.104233Z'
+        items:
+          - customerId: demo-1
+            createdAt: '2026-12-18T01:50:25.429567Z'
+    Problem:
+      type: object
+      description: RFC 9457 problem document. `code` is the stable, machine-readable part; `detail` is for people.
+      required: [type, title, status, detail, code, correlationId]
+      properties:
+        type:
+          type: string
+          description: A URN naming the code, such as urn:loyalty-points:problem:insufficient-points
+        title:
+          type: string
+          description: The same for every problem with this code
+        status:
+          type: integer
+          description: The HTTP status, repeated
+        detail:
+          type: string
+          description: What happened this time. Never contains internal detail.
+        code:
+          type: string
+          enum: [VALIDATION_FAILED, MALFORMED_REQUEST, IDEMPOTENCY_KEY_REQUIRED, UNAUTHENTICATED, FORBIDDEN,
+                 NOT_FOUND, CUSTOMER_NOT_FOUND, REWARD_NOT_FOUND, PURCHASE_NOT_FOUND, METHOD_NOT_ALLOWED,
+                 NOT_ACCEPTABLE, PURCHASE_CONFLICT, IDEMPOTENCY_KEY_CONFLICT, INSUFFICIENT_POINTS,
+                 REWARD_UNAVAILABLE, REFUND_CONFLICT, REFUND_EXCEEDS_PURCHASE, PAYLOAD_TOO_LARGE,
+                 UNSUPPORTED_MEDIA_TYPE, CURRENCY_NOT_SUPPORTED, INTERNAL_ERROR, SERVICE_UNAVAILABLE]
+          description: >
+            UNAUTHENTICATED and FORBIDDEN are returned only when a deployment installs an access
+            policy; this build has none. NOT_FOUND and METHOD_NOT_ALLOWED are for routes and
+            methods that do not exist.
+        correlationId:
+          type: string
+          description: Identifies the request in the service's logs. Also in the X-Correlation-Id header.
+        violations:
+          type: array
+          description: With VALIDATION_FAILED. The first rule found broken, not necessarily every one.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+        availablePoints:
+          type: integer
+          format: int64
+          description: With INSUFFICIENT_POINTS
+        requiredPoints:
+          type: integer
+          format: int64
+          description: With INSUFFICIENT_POINTS
+        refundableAmount:
+          type: number
+          description: With REFUND_EXCEEDS_PURCHASE

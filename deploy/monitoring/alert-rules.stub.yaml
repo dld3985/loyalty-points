@@ -1,0 +1,55 @@
+# STUB. Nothing loads this file. This delivery has no log collection, metrics or alerting
+# (decided 2026-12-17: stubbed, not built). It records as data the conditions that
+# docs/observability.md says to alert on, so whoever connects a log platform has a list to
+# translate instead of a page to interpret.
+#
+# "where" matches structured log fields the service writes. "when" and every number are
+# placeholders: no baseline exists to set thresholds from, and no rule here has ever run.
+rules:
+  - name: internal-error
+    severity: page
+    where: {log.logger: com.loyaltypoints.problem, loyalty.error_code: INTERNAL_ERROR}
+    when: any occurrence
+    why: A defect. The stack trace is on the event.
+
+  - name: database-unreachable
+    severity: page
+    where: {log.logger: com.loyaltypoints.problem, loyalty.error_cause: database_unreachable}
+    when: any occurrence
+    why: Every request fails until the database returns. /actuator/health also reports DOWN.
+
+  - name: database-busy
+    severity: ticket
+    where: {log.logger: com.loyaltypoints.problem, loyalty.error_cause: database_busy}
+    when: more than N in 5 minutes
+    why: Contention; a slow statement, or one customer id queuing behind its own lock.
+
+  - name: access-denied
+    severity: security
+    where: {log.logger: com.loyaltypoints.problem, loyalty.error_code: [UNAUTHENTICATED, FORBIDDEN]}
+    when: more than N in 5 minutes for one loyalty.customer_ref
+    why: Someone trying a customer that is not theirs. Meaningful once an access policy exists.
+
+  - name: container-refusals
+    severity: security
+    where: {log.logger: com.loyaltypoints.problem, loyalty.error_cause: container_status_*}
+    when: more than N in 5 minutes
+    why: Malformed requests are what scanners send.
+
+  - name: caller-reusing-ids
+    severity: ticket
+    where: {log.logger: com.loyaltypoints.problem, loyalty.error_code: [PURCHASE_CONFLICT, REFUND_CONFLICT, IDEMPOTENCY_KEY_CONFLICT]}
+    when: more than N in 1 hour
+    why: A calling system is sending different content under an id it already used.
+
+  - name: refund-debt
+    severity: ticket
+    where: {loyalty.event: refund_recorded, loyalty.debt_points: "> 0"}
+    when: more than N in 1 day
+    why: Refunds of purchases whose points were already spent; a pattern worth a look.
+
+  - name: unauthenticated-outside-local
+    severity: page
+    where: {message: "Authentication is DISABLED*", service.environment: "not local"}
+    when: any occurrence
+    why: The service is running without authentication somewhere it should not be.

@@ -1,0 +1,218 @@
+# Local deployment: PostgreSQL, a one-shot migration job, a one-shot sample-data job, the
+# service, a TLS proxy, and a Swagger UI page for trying the API by hand (http://127.0.0.1:18081).
+#
+#   sh scripts/start.sh   (Windows: scripts\start.ps1)   does everything below, and waits
+#
+# or by hand:
+#   scripts/init-local-secrets.ps1   (or .sh)   once, to generate ./secrets
+#   docker compose up --build -d --wait
+#
+# Nothing is reachable from outside this machine: every published port binds to 127.0.0.1.
+# The database is on an internal network with no published port at all.
+
+name: loyalty-points
+
+# What the migration job, the sample-data job and the service share: the same database and
+# the same program. The program (name, currency, earning, expiry, tiers, rewards) is one
+# file, deploy/program/program.yaml: edit it to make the stack run another company's program.
+x-loyalty-deployment: &loyalty-deployment
+  LOYALTY_DB_URL: jdbc:postgresql://db:5432/loyalty
+  # Labels every log line with the deployment it came from.
+  LOYALTY_ENVIRONMENT: ${LOYALTY_ENVIRONMENT:-local}
+x-loyalty-program: &loyalty-program
+  # Read at /config/program.yaml by each of the three.
+  - ./deploy/program:/config:ro
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: loyalty
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/loyalty.db.superuser-password
+      LOYALTY_DB_OWNER_PASSWORD_FILE: /run/secrets/loyalty.db.owner-password
+      LOYALTY_DB_APP_PASSWORD_FILE: /run/secrets/loyalty.db.app-password
+      # Bounds on the service's own role, read by the role script. They are set when the
+      # database is first created; a later change needs ALTER ROLE or a new data volume.
+      LOYALTY_DB_STATEMENT_TIMEOUT: ${LOYALTY_DB_STATEMENT_TIMEOUT:-10s}
+      LOYALTY_DB_LOCK_TIMEOUT: ${LOYALTY_DB_LOCK_TIMEOUT:-5s}
+      LOYALTY_DB_IDLE_IN_TRANSACTION_TIMEOUT: ${LOYALTY_DB_IDLE_IN_TRANSACTION_TIMEOUT:-30s}
+    secrets:
+      - loyalty.db.superuser-password
+      - loyalty.db.owner-password
+      - loyalty.db.app-password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d loyalty"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1g
+
+  # Applies schema migrations as the schema owner, then exits. The long-running service
+  # never receives the owner password.
+  migrate:
+    # The same build as the service, under a tag of its own. Compose labels each service's build
+    # differently, so two services building one tag would race for it, the image id would change
+    # from run to run, and every "up --build" would restart a service that had not changed.
+    image: ${LOYALTY_IMAGE:-loyalty-points:local}-migrate
+    build: .
+    command: ["--spring.profiles.active=migrate"]
+    environment:
+      <<: *loyalty-deployment
+    # The job also applies the program's reward catalog, which only the schema owner may write.
+    volumes: *loyalty-program
+    secrets:
+      - loyalty.db.owner-password
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  # Records five sample customers, then exits, so there is something to look at. It writes no
+  # rows itself: it calls the service's own operations with its clock set back, as the same
+  # image under another profile. Running it again changes nothing. Off: LOYALTY_DEMO_SAMPLE_DATA=false.
+  seed:
+    # A tag of its own, for the reason given at "migrate".
+    image: ${LOYALTY_IMAGE:-loyalty-points:local}-seed
+    build: .
+    command: ["--spring.profiles.active=seed"]
+    environment:
+      <<: *loyalty-deployment
+      LOYALTY_DEMO_SAMPLE_DATA: ${LOYALTY_DEMO_SAMPLE_DATA:-true}
+    volumes: *loyalty-program
+    # The application role's password and nothing else: the job answers no requests, so it
+    # writes no customer reference and is not given the key for one.
+    secrets:
+      - loyalty.db.app-password
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+
+  app:
+    image: ${LOYALTY_IMAGE:-loyalty-points:local}
+    build: .
+    volumes: *loyalty-program
+    environment:
+      <<: *loyalty-deployment
+      LOYALTY_DB_POOL_SIZE: ${LOYALTY_DB_POOL_SIZE:-10}
+      LOYALTY_DB_CONNECTION_TIMEOUT_MS: ${LOYALTY_DB_CONNECTION_TIMEOUT_MS:-5000}
+      # Serves GET /api/v1/customers, so the demonstration can be browsed without remembering
+      # ids. On here because this stack is a local demonstration; the service ships with it off.
+      LOYALTY_DEMO_CUSTOMER_LIST: ${LOYALTY_DEMO_CUSTOMER_LIST:-true}
+    secrets:
+      - loyalty.db.app-password
+      - loyalty.logging.customer-ref-key
+    depends_on:
+      # The sample-data job waits for the migrations, so the service waits for both.
+      seed:
+        condition: service_completed_successfully
+    ports:
+      # Plain HTTP on loopback, for local test tooling only.
+      - "127.0.0.1:${LOYALTY_HTTP_PORT:-18080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend, edge]
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 768m
+
+  # TLS termination with a certificate from a local, per-stack certificate authority.
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:${LOYALTY_HTTPS_PORT:-18443}:8443"
+      # Swagger UI and the API on one origin, plain HTTP, loopback only: for demonstrations.
+      - "127.0.0.1:${LOYALTY_DOCS_PORT:-18081}:8081"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The hand-written API description, served to the Swagger UI page.
+      - ./docs:/srv/docs:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+      docs:
+        condition: service_started
+    cap_drop: [ALL]
+    # The caddy binary is stamped with this one capability and will not start without it.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128m
+
+  # Swagger UI. It has no published port: it is reached through the proxy, on the same origin
+  # as the API, so "Try it out" works without the API having to allow cross-origin callers.
+  docs:
+    image: swaggerapi/swagger-ui:v5.17.14
+    environment:
+      SWAGGER_JSON_URL: /openapi.yaml
+      TRY_IT_OUT_ENABLED: "true"
+      DISPLAY_REQUEST_DURATION: "true"
+      DOC_EXPANSION: list
+      # Do not send the API description to the public online validator.
+      VALIDATOR_URL: none
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64m
+
+networks:
+  backend:
+    internal: true
+  edge: {}
+
+volumes:
+  db-data: {}
+  proxy-data: {}
+  proxy-config: {}
+
+# Each secret has one name: the file in ./secrets, the name here, the file inside the
+# container (/run/secrets/<name>) and the setting the application reads are the same.
+secrets:
+  loyalty.db.superuser-password:
+    file: ./secrets/loyalty.db.superuser-password
+  loyalty.db.owner-password:
+    file: ./secrets/loyalty.db.owner-password
+  loyalty.db.app-password:
+    file: ./secrets/loyalty.db.app-password
+  # Keys the customer reference written to logs in place of the customer id.
+  loyalty.logging.customer-ref-key:
+    file: ./secrets/loyalty.logging.customer-ref-key

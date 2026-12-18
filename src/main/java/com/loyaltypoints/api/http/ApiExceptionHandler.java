@@ -1,0 +1,107 @@
+package com.loyaltypoints.api.http;
+
+import com.loyaltypoints.config.LoyaltyProperties;
+import com.loyaltypoints.domain.ErrorCode;
+import com.loyaltypoints.domain.LoyaltyException;
+import com.loyaltypoints.logging.LogFields;
+import com.loyaltypoints.repository.DatabaseFault;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Optional;
+import org.slf4j.event.Level;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+/**
+ * Turns every failure into an RFC 9457 problem response with a stable {@code code} and the
+ * request's correlation id. Internal details (SQL, class names, stack traces) never leave
+ * the process; they go to the log, joined by the correlation id. See {@link Problems}.
+ */
+@RestControllerAdvice
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private final String retryAfterSeconds;
+
+    public ApiExceptionHandler(LoyaltyProperties properties) {
+        this.retryAfterSeconds = String.valueOf(properties.limits().retryAfterSeconds());
+    }
+
+    @ExceptionHandler(LoyaltyException.class)
+    ResponseEntity<Object> handleRefusal(LoyaltyException ex, HttpServletRequest request) {
+        ProblemDetail problem = Problems.document(ex.code(), ex.getMessage());
+        if (!ex.violations().isEmpty()) {
+            problem.setProperty("violations", ex.violations());
+        }
+        ex.properties().forEach(problem::setProperty);
+        Problems.refused(request, ex.code(), null);
+        return respond(problem);
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<Object> handleUnexpected(Exception ex, HttpServletRequest request) {
+        Optional<DatabaseFault> fault = DatabaseFault.of(ex);
+        if (fault.isEmpty()) {
+            Problems.failed(
+                    request,
+                    Level.ERROR,
+                    ErrorCode.INTERNAL_ERROR,
+                    ex.getClass().getSimpleName(),
+                    ex);
+            return respond(Problems.document(ErrorCode.INTERNAL_ERROR, "An unexpected error occurred"));
+        }
+        // The caller is told only to retry; the log says which kind of trouble it was. Contention
+        // is expected to pass, so it is a warning. An unreachable database is an error.
+        boolean busy = fault.get() == DatabaseFault.BUSY;
+        Problems.failed(
+                request,
+                busy ? Level.WARN : Level.ERROR,
+                ErrorCode.SERVICE_UNAVAILABLE,
+                busy ? LogFields.Causes.DATABASE_BUSY : LogFields.Causes.DATABASE_UNREACHABLE,
+                ex);
+        // The transaction has rolled back and every write is idempotent, so a retry is safe.
+        return ResponseEntity.status(ProblemStatus.of(ErrorCode.SERVICE_UNAVAILABLE))
+                .header(HttpHeaders.RETRY_AFTER, retryAfterSeconds)
+                .body(Problems.document(ErrorCode.SERVICE_UNAVAILABLE, "Please retry shortly"));
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception ex, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        ErrorCode code = ex instanceof HttpMessageNotReadableException && causedByOversizedBody(ex)
+                ? ErrorCode.PAYLOAD_TOO_LARGE
+                : ProblemStatus.codeFor(statusCode.value());
+        HttpServletRequest servletRequest = ((ServletWebRequest) request).getRequest();
+        if (ProblemStatus.isServerFault(code)) {
+            Problems.failed(servletRequest, Level.ERROR, code, ex.getClass().getSimpleName(), ex);
+        } else {
+            Problems.refused(servletRequest, code, ex.getClass().getSimpleName());
+        }
+        // The framework's own detail text can echo input or type names, so it is replaced.
+        return super.handleExceptionInternal(
+                ex,
+                Problems.document(code, code.title()),
+                headers,
+                HttpStatusCode.valueOf(ProblemStatus.of(code)),
+                request);
+    }
+
+    private static boolean causedByOversizedBody(Throwable thrown) {
+        for (Throwable t = thrown; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof BodyTooLargeException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static ResponseEntity<Object> respond(ProblemDetail problem) {
+        return ResponseEntity.status(problem.getStatus()).body(problem);
+    }
+}

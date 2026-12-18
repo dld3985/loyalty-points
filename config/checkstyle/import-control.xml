@@ -1,0 +1,108 @@
+<?xml version="1.0"?>
+<!DOCTYPE import-control PUBLIC
+        "-//Checkstyle//DTD ImportControl Configuration 1.4//EN"
+        "https://checkstyle.org/dtds/import_control_1_4.dtd">
+<!--
+  Which package may use which. Applied to main code only.
+
+      api  ->  service  ->  repository           everything may use domain;
+       \          \                               domain uses nothing but the JDK
+        +- - - - - +->  config
+
+  A rule here is the architecture: change it on purpose, in a change that says why.
+-->
+<import-control pkg="com.loyaltypoints" strategyOnMismatch="allowed">
+
+    <!-- The rules of the program. No framework, no database, no HTTP: testable with nothing running. -->
+    <subpackage name="domain" strategyOnMismatch="disallowed">
+        <disallow pkg="java.sql"/>
+        <disallow pkg="java.net"/>
+        <allow pkg="java"/>
+        <allow pkg="com.loyaltypoints.domain"/>
+    </subpackage>
+
+    <!-- SQL and nothing else. It knows the domain's types and not who calls it. -->
+    <subpackage name="repository">
+        <disallow pkg="com.loyaltypoints.service"/>
+        <disallow pkg="com.loyaltypoints.api"/>
+        <disallow pkg="com.loyaltypoints.security"/>
+        <disallow pkg="com.loyaltypoints.config"/>
+        <disallow pkg="jakarta.servlet"/>
+        <disallow pkg="org.springframework.web"/>
+        <disallow pkg="org.springframework.http"/>
+    </subpackage>
+
+    <!-- Transactions and what happens in them. No HTTP and no SQL of its own. -->
+    <subpackage name="service">
+        <disallow pkg="com.loyaltypoints.api"/>
+        <disallow pkg="com.loyaltypoints.security"/>
+        <disallow pkg="jakarta.servlet"/>
+        <disallow pkg="org.springframework.web"/>
+        <disallow pkg="org.springframework.http"/>
+        <disallow pkg="org.springframework.jdbc"/>
+        <disallow pkg="java.sql"/>
+    </subpackage>
+
+    <!-- HTTP in and out. It reaches the database only through a service. -->
+    <subpackage name="api">
+        <!-- One question may be put to the repository layer: what kind of trouble is the database in. -->
+        <allow class="com.loyaltypoints.repository.DatabaseFault"/>
+        <disallow pkg="com.loyaltypoints.repository"/>
+        <disallow pkg="org.springframework.dao"/>
+        <disallow pkg="org.springframework.jdbc"/>
+        <disallow pkg="org.springframework.transaction"/>
+        <disallow pkg="java.sql"/>
+        <!-- The servlet container's own types, except in the two classes named below. -->
+        <disallow pkg="org.apache"/>
+
+        <!-- What goes over the wire. It is built from what the services return and knows nothing else. -->
+        <subpackage name="model" strategyOnMismatch="disallowed">
+            <allow pkg="java"/>
+            <allow pkg="com.loyaltypoints.api.model"/>
+            <allow pkg="com.loyaltypoints.service"/>
+        </subpackage>
+        <!--
+          What surrounds every request: its correlation id, its size limit, the customer
+          reference in its log lines, and the problem document a failure becomes. The
+          controllers above do not use it, and it knows the routes only by where they start.
+        -->
+        <subpackage name="http">
+            <!-- The two classes that know which servlet container this is. -->
+            <file name="Container.*" regex="true">
+                <allow pkg="org.apache"/>
+            </file>
+        </subpackage>
+    </subpackage>
+
+    <!-- Settings. Everything may read them; they depend on nothing but the domain's types. -->
+    <subpackage name="config">
+        <disallow pkg="com.loyaltypoints.service"/>
+        <disallow pkg="com.loyaltypoints.repository"/>
+        <disallow pkg="com.loyaltypoints.api"/>
+        <disallow pkg="com.loyaltypoints.security"/>
+    </subpackage>
+
+    <!-- The access check sits in front of the API and knows nothing of what is behind it. -->
+    <subpackage name="security">
+        <!-- It may know one thing about the API: where it is served. -->
+        <allow class="com.loyaltypoints.api.ApiRoutes"/>
+        <disallow pkg="com.loyaltypoints.service"/>
+        <disallow pkg="com.loyaltypoints.repository"/>
+        <disallow pkg="com.loyaltypoints.api"/>
+    </subpackage>
+
+    <!-- Sample customers, made by calling the services as any caller would. No SQL, no HTTP. -->
+    <subpackage name="demo">
+        <disallow pkg="com.loyaltypoints.repository"/>
+        <disallow pkg="com.loyaltypoints.api"/>
+        <disallow pkg="com.loyaltypoints.security"/>
+        <disallow pkg="org.springframework.jdbc"/>
+        <disallow pkg="org.springframework.web"/>
+        <disallow pkg="java.sql"/>
+    </subpackage>
+
+    <!-- The names used in log lines. Plain constants: anything may use them, and they use nothing. -->
+    <subpackage name="logging" strategyOnMismatch="disallowed">
+        <allow pkg="java"/>
+    </subpackage>
+</import-control>
