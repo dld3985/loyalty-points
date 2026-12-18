@@ -60,7 +60,8 @@ Five sample customers are recorded when the stack starts, `sample-ava` to `sampl
 newcomer, a regular with a tier, a big spender, one who owes points after a refund, and one
 whose points have expired. On the Swagger UI page, put one of their ids in `customerId`
 under any operation and press *Execute*. Or record your own: any customer id, any amount,
-any reward. What is recorded stays until `docker compose down -v`.
+any reward. Redeeming offers the example program's rewards in a list above the request
+body. What is recorded stays until `docker compose down -v`.
 
 The same operations from the browser's developer console: press F12 on that page, paste the
 small helper from [docs/demo.md](docs/demo.md#from-the-browsers-developer-console) once, and each
@@ -80,8 +81,9 @@ each sample customer shows, the console steps in full, and the same calls with `
 Edit [deploy/program/program.yaml](deploy/program/program.yaml) and start the stack. The
 file sets the program's name, its currency, points per currency unit, when points expire,
 the tiers (any number, by any names, or none) and the reward catalog. The example in the
-repository is *Example Rewards*: Silver, Gold and Platinum, and three rewards. Run without
-a program file, the service is a program with no tiers and no rewards.
+repository is *Example Rewards*: Silver, Gold and Platinum, three rewards, and a fourth
+that is discontinued. Run without a program file, the service is a program with no tiers
+and no rewards.
 
 Every setting, and the secrets: [docs/configuration.md](docs/configuration.md).
 
