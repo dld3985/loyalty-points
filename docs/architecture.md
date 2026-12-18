@@ -1,50 +1,9 @@
 # Architecture
 
 How the service is put together, and why. The short version is in the
-[README](../README.md#how-it-is-built); the directories are mapped in
+[README](../README.md#design); what it stores, table by table, is in
+[data-model.md](data-model.md); the directories are mapped in
 [development.md](development.md#repository-layout).
-
-## Data model
-
-| Table | Holds | Why it is shaped this way |
-|---|---|---|
-| `customer` | Opaque id, a `version` counter | Updating `version` takes the row lock that serialises all point changes for one customer |
-| `purchase` | Caller's purchase id (unique), amount in integer minor units, currency, server record time, points earned, rule id | Integer money avoids rounding error. The rule id lets an auditor see which rounding rule produced the points. The unique id makes a retried purchase harmless |
-| `point_grant` | One grant of points per earning purchase: points, `remaining_points`, earn instant, expiry instant, and a snapshot of the policy, zone and month-end rule | Grants are what make expiry and "closest to expiry first" possible. The snapshot records what the customer was promised at the time |
-| `redemption` | Reward, points spent, idempotency key (unique per customer) | The key makes a retried redemption harmless |
-| `redemption_allocation` | Which grants each redemption drew from, and how much | Every balance can be explained grant by grant |
-| `refund` | Caller's refund id (unique), the purchase, the amount, the points reversed and where they were found | The id makes a retried refund harmless. The four-way breakdown is stored, so the answer to "why does this customer owe points" is a row, not a reconstruction |
-| `refund_allocation` | Which grants each refund took points from, and how much | Same reason as for redemptions |
-| `debt_entry` | Append-only: `+n` owed after a refund, `-n` paid off by a later grant | What is owed is the sum. Nothing is updated, so how a debt arose and was repaid stays on record |
-| `ledger_entry` | Append-only signed journal: `EARN +n`, `REDEEM -n`, `REFUND -n` | The audit trail. Its total for a customer is points held less points owed |
-| `expiry_policy` | The expiry offerings, as data | A deployment picks its default by configuration; adding an offering is a row, not a release |
-| `reward` | Catalog: code, name, cost, active | The program's own, applied from its configuration by the migration job. Only that job can write it; a dropped reward is kept, inactive, for the redemptions that name it |
-
-Each table can be read through the API, one customer at a time:
-
-| Table | Read it with |
-|---|---|
-| `customer` | `GET /api/v1/customers` (only where the deployment switches it on) |
-| `purchase` | `GET .../{customerId}/purchases` |
-| `point_grant` | `GET .../{customerId}/grants`, with what redemptions, refunds and debt took from each grant |
-| `redemption`, `redemption_allocation` | `GET .../{customerId}/redemptions` |
-| `refund`, `refund_allocation` | `GET .../{customerId}/refunds` |
-| `debt_entry` | `GET .../{customerId}/debt` |
-| `ledger_entry` | `GET .../{customerId}/ledger` as stored, `.../activity` with causes spelled out |
-| `reward` | `GET /api/v1/rewards` (active rewards only) |
-| `expiry_policy` | Not listed. The policy applied is on every grant |
-
-Available points = sum of `remaining_points` over grants whose expiry has not passed. That is
-computed when the balance is read and again inside every redemption, so it is right without
-any background job. An expiry instant is exclusive: points are usable strictly before it.
-
-A tier has no table. It is computed when read from the purchases of the last 12 months and
-their refunds, so it too needs no job: it drops when a purchase leaves the window or is refunded.
-
-A refund makes the purchase worth what its remaining amount would earn. The points it
-reverses come from the purchase's own unspent points, then the customer's other points
-closest to expiry first, and the remainder becomes debt. Points that had expired unused are
-written off. Every later change to that customer's points settles debt first.
 
 ## Trade-offs
 

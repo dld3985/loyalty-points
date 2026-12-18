@@ -23,6 +23,7 @@ after.
 | Extended | Refunds with signed ledger and explicit debt | Built and verified |
 | Stretch | Run and test the demonstration from a developer console | Instructions for the browser's developer console, verified. A command-line client was first built from a misreading of this item, and removed |
 | Demonstration | Swagger UI page for trying every operation | Built; tried once by hand in a browser |
+| Documentation | A design section in the README that covers the full data model | Written: every table, how they relate, and what is worked out instead of stored. Column by column in [data-model.md](data-model.md), compared with the running database |
 | Operations | Log collection, metrics, alerting | Stubbed by decision: the rules are written down, nothing runs them |
 
 Out of scope by instruction: a product frontend (the Swagger UI page is a developer's tool, not
@@ -66,7 +67,7 @@ Decided by the builder on 2026-12-17 and 18:
 | One word, one name | `grant` for a batch of points with its own expiry, everywhere; a purchase's time is `recordedAt`; the rewards list is wrapped like the other lists; one suffix for what a query returns. Nothing had to be preserved, so the migrations were squashed into one baseline |
 | Size | The large services and test classes are split |
 | Program administration | By file. An administration API was considered on 2026-12-18 and not built; the file-based design stays, and such an API could be added to it later |
-| Documentation | A short README that routes to one page per subject under `docs/` |
+| Documentation | A short README that routes to one page per subject under `docs/`. Its Design section covers the full data model; each column and rule is on a page of its own |
 | Purpose | A clean demonstration of what the application does, built and tested to the builder's standards, performance and security testing included |
 | Secrets | Kept as designed: generated files, two database roles, a keyed customer reference in logs, and the reason for the reference written down. Each secret has one name everywhere, and each process is given only the ones it uses |
 | Features not built | Each has a flag, off, and a `TODO` where it would attach |
@@ -285,4 +286,5 @@ where a keyed reference stands in for them; synthetic data only.
   command opens, by pressing *Execute* or from the browser's developer console. Both are
   described in [demo.md](demo.md).
   Both show what is recorded as well as take new operations.
+- The design, the full data model included, is in the [README](../README.md#design).
 - What was measured, and what was not, is in [verification.md](verification.md).

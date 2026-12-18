@@ -105,7 +105,12 @@ Every setting, and the secrets: [docs/configuration.md](docs/configuration.md).
 
 Full rules, decisions and numbered acceptance criteria: [docs/requirements.md](docs/requirements.md).
 
-## How it is built
+## Design
+
+How the service is put together: its layers, the data it keeps, and the decisions that
+shape both.
+
+### Layers
 
 ```
   HTTP  ->  api  ->  service  ->  repository  ->  PostgreSQL
@@ -115,7 +120,65 @@ Full rules, decisions and numbered acceptance criteria: [docs/requirements.md](d
             +-- api.http   (what surrounds every request)
 ```
 
-The decisions that shape it:
+### Data model
+
+Eleven tables in one PostgreSQL schema. An arrow runs from the table that holds a
+reference to the table it refers to.
+
+```
+  expiry_policy                                               reward
+       ^                                                        ^
+       |                                                        |
+  point_grant <---------- redemption_allocation ----------> redemption
+   |   ^   ^
+   |   |   |
+   |   |   +------------- refund_allocation --------------> refund
+   |   |                                                     ^   |
+   |   |                                                     |   |
+   |   +----------------- debt_entry ------------------------+   |
+   |                      +n owed for a refund,                  |
+   v                      -n paid from a grant                   |
+  purchase <-----------------------------------------------------+
+
+  customer      <---  purchase, point_grant, redemption, refund, debt_entry, ledger_entry
+  ledger_entry  --->  the purchase, redemption or refund behind each line
+```
+
+| Table | One row for | Once written |
+|---|---|---|
+| `customer` | Each customer: an id the caller chooses, with no name or contact detail | Only its change counter moves; updating it is the lock on that customer |
+| `purchase` | Each purchase: its amount in whole minor units, the points it earned and the rule that produced them | Never changes |
+| `point_grant` | The points one purchase earned, with their own expiry, the expiry terms in force at the time, and how many are left | Only what is left changes, and only downwards |
+| `reward` | Each reward in the program's catalog, with its cost | Changed only by the migration job, from the program file |
+| `redemption` | Each reward a customer took, and what it cost | Never changes |
+| `redemption_allocation` | Each grant a redemption drew points from, and how many | Never changes |
+| `refund` | Each refund of a purchase, whole or part: the points it reversed and where they were found | Never changes |
+| `refund_allocation` | Each grant a refund took points back from, and how many | Never changes |
+| `debt_entry` | Each change in what a customer owes: owed for a refund, or paid off from a grant | Never changes |
+| `ledger_entry` | Each change to a customer's points, signed: the journal | Never changes |
+| `expiry_policy` | Each way of counting expiry that a program can choose | Changed only by a migration |
+
+A balance, a debt total and a tier are in no table. Each is worked out when it is read, so
+none can be stale and none needs a scheduled job:
+
+- **Available points** are what is left on the customer's grants that have not expired.
+- **Points owed** are the sum of the customer's debt entries.
+- **The tier** comes from the points earned by purchases in the program's tier period, less
+  what refunds of those purchases reversed.
+
+The program itself is not data either. Its name, currency, earning rate, expiry and tiers
+are a file read at start; only its rewards are copied into a table, because redemptions
+refer to them.
+
+The database holds some of this true whatever the service does. An id sent twice is
+recorded once. A grant holds between nothing and what was granted. A refund's parts add up
+to what it reversed. A journal line has the right sign and names its cause. Nothing can be
+deleted, and of all those columns the running service can update two.
+
+Every column with its rules, the indexes, what each operation writes, and the sums that
+must always agree: [docs/data-model.md](docs/data-model.md).
+
+### Decisions
 
 - **Points are held as grants.** Each earning purchase makes one grant with its own expiry.
   Available points are the unexpired remainder, worked out when read, so expiry needs no
@@ -140,8 +203,9 @@ The decisions that shape it:
   PostgreSQL. Mocks stand in for the repositories in one place only: the unit tests of
   what each service decides. The cost is that most tests need Docker.
 
-The data model, each trade-off with its cost, and when a modular monolith would be the
-better structure: [docs/architecture.md](docs/architecture.md).
+Each trade-off with its cost, and when a modular monolith would be the better structure:
+[docs/architecture.md](docs/architecture.md). What every operation takes and answers:
+[docs/openapi.yaml](docs/openapi.yaml).
 
 ## Limitations
 
@@ -186,6 +250,7 @@ repository: [docs/development.md](docs/development.md).
 | See the API contract | [docs/openapi.yaml](docs/openapi.yaml), or the Swagger UI page |
 | Know what was asked for and what was decided | [docs/requirements.md](docs/requirements.md) |
 | Understand the design and its trade-offs | [docs/architecture.md](docs/architecture.md) |
+| See every table, column and rule in the database | [docs/data-model.md](docs/data-model.md) |
 | Know what it does not do | [docs/limitations.md](docs/limitations.md) |
 | Build, test and change the code | [docs/development.md](docs/development.md) |
 | Know how the tests are built, what they cover, and their gaps | [docs/testing-strategy.md](docs/testing-strategy.md) |

@@ -22,6 +22,7 @@ the baseline was not repeated.
 | Acceptance suite against the stack | 24 pass, 4 skipped (they must move the clock) |
 | History views and customer list | Yes: tests, Swagger UI page, developer console |
 | Data survives `docker compose down` and a start | Yes |
+| [data-model.md](data-model.md) against the database of the running stack | Agrees. By script: every table, column, type, optional column, key, reference, index and privilege, 514 comparisons; five errors planted in a copy were each caught. By reading: the patterns and ranges |
 | Security scans: image, working tree, running API | Nothing found; [security.md](security.md#scans) |
 | Load baseline: 16 callers for 60 seconds | No errors; the numbers are in [performance.md](performance.md) |
 
@@ -153,6 +154,8 @@ it. On Linux and macOS the opener (`xdg-open`, `open`) was never run.
 - The Swagger UI page in any browser but the one it was tried in.
 - A caller really hanging up. The test raises the exception a broken connection produces;
   no connection was dropped part-way through an answer.
+- That [data-model.md](data-model.md) stays in step with the schema. It was compared once,
+  by a script that is not in the repository; no test holds it.
 - The service started from an IDE. It was started from a terminal with the same variables.
 - The developer-console walkthrough typed or pasted into a console by hand, and the
   "allow pasting" prompt some browsers show. Automation ran the same code in the page.
