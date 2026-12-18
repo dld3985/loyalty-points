@@ -34,16 +34,26 @@ story. Any of them can be changed first: another customer, another amount, anoth
 | 2 | Balance | 620 available, nothing owed |
 | 3 | Tier | Silver, and 1,380 more for Gold |
 | 4 | List rewards | The catalog and its costs |
-| 5 | Redeem `tote-bag` | 300 spent, 320 left |
+| 5 | Redeem a reward (`tote-bag`, the one offered first) | 300 spent, 320 left |
 | 6 | Refund the purchase in full | 620 reversed: 320 taken back from the purchase, 300 already spent and now owed |
 | 7 | Balance again | 0 available, 300 owed, net -300 |
 | 8 | Tier again | No tier: the refunded purchase no longer counts |
-| 9 | Redeem again (change the `Idempotency-Key`) | `409 INSUFFICIENT_POINTS`, as a problem document |
+| 9 | Redeem again (choose *A second redemption* for the `Idempotency-Key`) | `409 INSUFFICIENT_POINTS`, as a problem document |
 | 10 | Press *Execute* on step 1 a second time | `200` and `replayed: true`: nothing is earned twice |
 | 11 | History: activity | The three changes to the customer's points, newest first, each in a sentence |
 | 12 | History: grants of points | The one grant: 620 granted, none left, 300 redeemed, 320 taken back by the refund |
 | 13 | History: debt | 300 owed, and the refund that left it owing |
 | 14 | Customers: list | `demo-1`, and every other customer you have created |
+
+**Choosing a reward.** A redemption names its reward in its JSON body, and the page shows a
+body as one box of text, not as a field for each value. Above that box, *Examples* lists
+the rewards of the example program with their costs; choosing one fills the box in. A code
+from *List rewards* can also be typed there.
+
+**The `Idempotency-Key`** has a field of its own because it is a header. It is the
+caller's own id for the redemption, and what makes a retry safe: send the same key with
+the same reward again and nothing more is spent. Each new redemption needs a new key. Its
+*Examples* list offers three, and any text can be typed instead.
 
 ## Seeing the data
 

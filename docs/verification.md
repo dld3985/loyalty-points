@@ -12,7 +12,7 @@ request in the load mix does, and the baseline was not repeated.
 
 | Check | Result |
 |---|---|
-| `mvnw verify`: format, style, layering, all tests, coverage floors | 262 pass, 0 skipped; floors met |
+| `mvnw verify`: format, style, layering, all tests, coverage floors | 263 pass, 0 skipped; floors met |
 | How much of the code the tests run | Measured; by package in [testing-strategy.md](testing-strategy.md#coverage) |
 | Start command brings the stack up healthy, from an empty database | Yes (about 30 s) |
 | Start command a second time replaces nothing | Yes (about 10 s) |
@@ -51,6 +51,11 @@ it. On Linux and macOS the opener (`xdg-open`, `open`) was never run.
   header. That run was before the program operation and the renames. On the page as it is
   now, the program, the rewards, the grants and the tier were run by browser automation
   for the sample customers; the other operations were not run from it again.
+- Choosing a reward and a key on that page. By browser automation: a reward and a key were
+  picked from the two *Examples* lists of the redemption, and the request carried both and
+  was answered `201`; the discontinued reward was picked and was refused,
+  `409 REWARD_UNAVAILABLE`. Untouched, the lists still send what the walkthrough expects.
+  Not looked at by a person.
 - The developer-console walkthrough in [demo.md](demo.md#from-the-browsers-developer-console): the helper
   and each call were run in the Swagger UI page by browser automation, which evaluates
   them in the page as the console does. The purchase, balance, tier, redemption, refund

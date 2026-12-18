@@ -106,8 +106,9 @@ error handling below and the removal of that view:
 libraries (24 scan targets); nothing reported by the tree scan; ZAP 120 passed, 0 failed,
 0 warnings over 20 URLs; no `5xx` line.
 
-The scanner sends the example values from the API description. `scripts/security-scan.ps1`
-gives it ids of its own, so the examples stay unused for the Swagger UI page.
+The scanner sends the example values from the API description; where an operation offers
+several to choose from, the first. `scripts/security-scan.ps1` gives it ids of its own, so
+the examples stay unused for the Swagger UI page.
 The Swagger UI image itself (`swaggerapi/swagger-ui:v5.17.14`) was not scanned.
 
 What the tests themselves found and fixed during the build: a default framework error body

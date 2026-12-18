@@ -31,7 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
  * docs/openapi.yaml is written by hand and is what the Swagger UI page offers to try. These
  * tests stop it drifting from the service in the ways that would mislead someone using that
  * page: a route that is not there, or not listed; an error code that is not documented; an
- * answer with a field the description does not mention, or without one it promises.
+ * answer with a field the description does not mention, or without one it promises; a reward
+ * offered to choose from that the example program does not have, or at another cost.
  * They do not check request shapes, value constraints, or which codes each operation lists.
  */
 @Tag("integration")
@@ -192,6 +193,40 @@ class OpenApiContractIT {
                 .contains("\"nextBefore\"");
         assertThat(answers.get("CustomerList (first of several pages)").body()).contains("\"nextAfter\"");
         assertThat(problems).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+            "The rewards offered to choose from when redeeming are the example program's catalog, by name and cost, the walkthrough's first")
+    @SuppressWarnings("unchecked")
+    void rewardsOfferedForRedemptionAreTheExampleCatalog() throws IOException {
+        Map<String, Object> examples = at(
+                description(),
+                "paths",
+                "/api/v1/customers/{customerId}/redemptions",
+                "post",
+                "requestBody",
+                "content",
+                "application/json",
+                "examples");
+        List<String> offered = new ArrayList<>();
+        examples.values().forEach(example -> {
+            Map<String, Object> entry = (Map<String, Object>) example;
+            offered.add(((Map<String, Object>) entry.get("value")).get("rewardCode") + ": " + entry.get("summary"));
+        });
+
+        Map<String, Object> program = new Yaml().load(Files.readString(Path.of("deploy", "program", "program.yaml")));
+        List<String> catalog = new ArrayList<>();
+        for (Map<String, Object> reward :
+                (List<Map<String, Object>>) at(program, "loyalty").get("rewards")) {
+            boolean active = !Boolean.FALSE.equals(reward.get("active"));
+            catalog.add(reward.get("code") + ": " + reward.get("name")
+                    + (active ? ", " + reward.get("cost-points") + " points" : ", refused as REWARD_UNAVAILABLE"));
+        }
+
+        assertThat(offered).containsExactlyInAnyOrderElementsOf(catalog);
+        // docs/demo.md redeems whichever reward the page offers first.
+        assertThat(offered.get(0)).startsWith("tote-bag: ");
     }
 
     private static Map<String, Object> schema(Map<String, Object> spec, String name) {

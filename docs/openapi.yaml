@@ -438,7 +438,15 @@ paths:
         `allocations` shows which grants supplied them. Nothing can be redeemed while the
         customer owes points.
 
-        The `Idempotency-Key` is the caller's own id for this redemption, unique per customer.
+        **Choosing a reward.** The reward goes in the body, as `rewardCode`. The *Examples*
+        list above the body offers the rewards of the example program; choosing one fills
+        the body in. Any `code` from *List rewards* can be typed in its place, which is how
+        a reward of another program is redeemed here.
+
+        **The `Idempotency-Key`** is your own id for this redemption: any text you choose.
+        It is what makes a retry safe. Send the same key with the same reward again and
+        nothing more is spent: the first result comes back, with `replayed` true. Use a new
+        key for each new redemption; its *Examples* list offers three.
 
         | Status | `code` | When |
         |---|---|---|
@@ -458,19 +466,48 @@ paths:
         - name: Idempotency-Key
           in: header
           required: true
-          description: The caller's id for this redemption. Repeating it with the same reward is safe.
+          description: >
+            Your id for this redemption, unique per customer: any text you choose. The same
+            key with the same reward is a safe retry. A key already used for a different
+            reward is refused, so use a new one for each new redemption.
           schema:
             type: string
             pattern: '^[A-Za-z0-9._:-]{1,100}$'
-          example: redeem-5001
+          examples:
+            first:
+              summary: A first redemption
+              value: redeem-5001
+            second:
+              summary: A second redemption
+              value: redeem-5002
+            third:
+              summary: A third redemption
+              value: redeem-5003
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/RedemptionRequest'
-            example:
-              rewardCode: tote-bag
+            # The rewards of the example program, deploy/program/program.yaml. A test holds
+            # each summary to the catalog. The first is the one the walkthrough redeems.
+            examples:
+              tote-bag:
+                summary: Tote bag, 300 points
+                value:
+                  rewardCode: tote-bag
+              free-coffee:
+                summary: Free coffee, 50 points
+                value:
+                  rewardCode: free-coffee
+              free-lunch:
+                summary: Free lunch, 150 points
+                value:
+                  rewardCode: free-lunch
+              retired-mug:
+                summary: Mug (discontinued), refused as REWARD_UNAVAILABLE
+                value:
+                  rewardCode: retired-mug
       responses:
         '201':
           description: Reward redeemed
