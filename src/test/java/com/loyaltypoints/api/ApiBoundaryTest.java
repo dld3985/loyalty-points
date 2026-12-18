@@ -8,7 +8,6 @@ import com.loyaltypoints.api.model.CustomerListResponse;
 import com.loyaltypoints.api.model.DebtItem;
 import com.loyaltypoints.api.model.GrantItem;
 import com.loyaltypoints.api.model.HistoryPage;
-import com.loyaltypoints.api.model.LedgerItem;
 import com.loyaltypoints.api.model.PointAllocation;
 import com.loyaltypoints.api.model.ProgramResponse;
 import com.loyaltypoints.api.model.PurchaseItem;
@@ -79,7 +78,6 @@ class ApiBoundaryTest {
         schemas.put(RedemptionItem.class, List.of("RedemptionRecord"));
         schemas.put(RefundItem.class, List.of("RefundRecord"));
         schemas.put(DebtItem.class, List.of("DebtEntry"));
-        schemas.put(LedgerItem.class, List.of("LedgerEntry"));
         schemas.put(ActivityItem.class, List.of("ActivityEntry"));
         schemas.put(CustomerListResponse.class, List.of("CustomerList"));
         schemas.put(
@@ -90,7 +88,6 @@ class ApiBoundaryTest {
                         "RedemptionHistory",
                         "RefundHistory",
                         "DebtHistory",
-                        "LedgerHistory",
                         "ActivityHistory"));
         return schemas;
     }
@@ -125,7 +122,7 @@ class ApiBoundaryTest {
             }
         }
 
-        assertThat(operations).isEqualTo(15);
+        assertThat(operations).isEqualTo(14);
         assertThat(strays).isEmpty();
         // The one other thing a caller can receive is a problem document, which is the framework's type.
         assertThat(ProblemDetail.class.getPackageName()).startsWith("org.springframework.http");

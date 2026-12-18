@@ -12,7 +12,8 @@ public final class Books {
     /**
      * Every grant's remaining points are what it was granted less what redemptions, refunds and
      * debt repayments took from it; each redemption and refund is fully explained by its
-     * allocations; and the signed journal equals points held less points owed.
+     * allocations; the signed journal equals points held less points owed; and the journal is
+     * exactly what the purchases, redemptions and refunds would rebuild.
      */
     public static void assertBalanced(JdbcClient db, String customer) {
         assertThat(db.sql("""
@@ -43,6 +44,25 @@ public final class Books {
                       <> COALESCE((SELECT sum(a.points) FROM refund_allocation a WHERE a.refund_ref = r.id), 0)
                 """).param("c", customer).query(Long.class).single())
                 .as("refunds not explained by their allocations")
+                .isZero();
+        assertThat(db.sql("""
+                WITH stored AS (
+                    SELECT entry_type, points, purchase_ref, redemption_ref, refund_ref, created_at
+                    FROM ledger_entry WHERE customer_id = :c),
+                rebuilt AS (
+                    SELECT 'EARN' AS entry_type, points_earned AS points, id AS purchase_ref,
+                           NULL::bigint AS redemption_ref, NULL::bigint AS refund_ref, recorded_at AS created_at
+                    FROM purchase WHERE customer_id = :c AND points_earned > 0
+                    UNION ALL
+                    SELECT 'REDEEM', -points_spent, NULL, id, NULL, created_at
+                    FROM redemption WHERE customer_id = :c
+                    UNION ALL
+                    SELECT 'REFUND', -points_reversed, purchase_ref, NULL, id, created_at
+                    FROM refund WHERE customer_id = :c AND points_reversed > 0)
+                SELECT (SELECT count(*) FROM (SELECT * FROM stored EXCEPT ALL SELECT * FROM rebuilt) a)
+                     + (SELECT count(*) FROM (SELECT * FROM rebuilt EXCEPT ALL SELECT * FROM stored) b)
+                """).param("c", customer).query(Long.class).single())
+                .as("journal entries that the purchases, redemptions and refunds do not rebuild, or the reverse")
                 .isZero();
     }
 }

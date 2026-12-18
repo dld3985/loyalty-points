@@ -25,7 +25,6 @@ import com.loyaltypoints.service.History.DebtChange;
 import com.loyaltypoints.service.History.DebtView;
 import com.loyaltypoints.service.History.GrantStatus;
 import com.loyaltypoints.service.History.GrantView;
-import com.loyaltypoints.service.History.LedgerView;
 import com.loyaltypoints.service.History.Page;
 import com.loyaltypoints.service.History.PurchaseSource;
 import com.loyaltypoints.service.History.PurchaseView;
@@ -197,18 +196,10 @@ public class HistoryService {
                         d.createdAt()));
     }
 
-    /** The journal as stored: one signed entry for each time points were earned, spent or reversed. */
-    @Transactional(readOnly = true)
-    public Page<LedgerView> ledger(String customerId, String limit, String before) {
-        Scope scope = scope(customerId, limit, before);
-        return scope.page(
-                history.journal(scope.customerId(), scope.before(), scope.fetchSize()),
-                JournalRow::id,
-                j -> new LedgerView(
-                        j.id(), j.type(), j.points(), j.purchaseId(), j.redemptionId(), j.refundId(), j.createdAt()));
-    }
-
-    /** The same journal, each entry with the purchase, reward or refund behind it and a sentence saying so. */
+    /**
+     * The journal: one signed entry for each time points were earned, spent or reversed, with
+     * the purchase, reward or refund behind it and a sentence saying so.
+     */
     @Transactional(readOnly = true)
     public Page<ActivityView> activity(String customerId, String limit, String before) {
         Scope scope = scope(customerId, limit, before);

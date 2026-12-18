@@ -49,7 +49,7 @@ story. Any of them can be changed first: another customer, another amount, anoth
 
 Everything recorded for a customer can be read back under *History*,
 newest first, 50 records at a time: the activity, and then the same history one kind of
-record at a time (purchases, grants of points, redemptions, refunds, debt, journal). *Customers*
+record at a time (purchases, grants of points, redemptions, refunds, debt). *Customers*
 lists every customer id, so a customer made earlier can be found again. Reading changes nothing.
 
 The example values work once, because purchase and refund ids are unique across all
@@ -97,7 +97,7 @@ tools. Nothing is installed: the console is part of the browser.
    await loyalty('GET', '/customers/console-1/tier')       // no tier: the refunded purchase no longer counts
    await loyalty('POST', '/customers/console-1/redemptions', { rewardCode: 'tote-bag' }, 'redeem-9002')    // 409 INSUFFICIENT_POINTS
    await loyalty('POST', '/customers/console-1/purchases', { purchaseId: 'order-9001', amount: 620.00, currency: 'USD' })    // 200, replayed: true
-   await loyalty('GET', '/customers/console-1/activity')   // also: /purchases /grants /redemptions /refunds /debt /ledger
+   await loyalty('GET', '/customers/console-1/activity')   // also: /purchases /grants /redemptions /refunds /debt
    await loyalty('GET', '/customers/sample-eli/grants')    // a sample customer: one grant EXPIRED
    await loyalty('GET', '/customers')
    ```
@@ -151,7 +151,7 @@ curl "http://127.0.0.1:18080/api/v1/customers/alice/activity?limit=10"
 #        "redemption":{"redemptionId":1,"rewardCode":"free-coffee","rewardName":"Free coffee"}},
 #       {"entryId":1,"type":"EARN","points":50,"createdAt":"...","description":"Earned 50 points on purchase order-123 (50.99 USD)",
 #        "purchase":{"purchaseId":"order-123","amount":50.99,"currency":"USD"}}]}
-#     Also: /purchases /grants /redemptions /refunds /debt /ledger, and /api/v1/customers
+#     Also: /purchases /grants /redemptions /refunds /debt, and /api/v1/customers
 
 curl http://127.0.0.1:18080/api/v1/customers/alice/tier
 # 200 {"customerId":"alice","qualifyingPoints":50,"qualifyingSince":"...","asOf":"...",

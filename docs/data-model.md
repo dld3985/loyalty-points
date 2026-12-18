@@ -209,10 +209,20 @@ The journal: one signed line for every change to a customer's points.
 | `refund_ref` | `bigint` | Optional. Refers to `refund`. Required for `REFUND` | The refund |
 | `created_at` | `timestamptz` | | When it was recorded |
 
-Why: it is the audit trail. A refund's line carries everything it reversed, the part that
-became debt included, so a customer's journal adds up to points held less points owed.
-Paying off a debt lowers points held and points owed by the same amount, so that total
-does not move and the journal has no line for it.
+Why: it is a transaction log, written beside every change. Nothing is worked out from it:
+balances come from the grants ([the trade-off](architecture.md#trade-offs)). Each line
+repeats what a purchase, a redemption or a refund already records, so the journal could be
+rebuilt from those three tables, and the tests check that it matches them.
+
+- From the journal alone: points held less points owed, and the totals earned, spent and
+  reversed.
+- Not from the journal alone: available points. Expiry belongs to a grant, and the journal
+  does not say which points have expired.
+
+A refund's line carries everything it reversed, the part that became debt included, so a
+customer's journal adds up to points held less points owed. Paying off a debt lowers
+points held and points owed by the same amount, so that total does not move and the
+journal has no line for it.
 
 ### `expiry_policy`
 
@@ -306,6 +316,8 @@ redemptions, refunds and repayments, and for every sample customer
   equal the sum of its allocations.
 - A customer's journal adds up to the `remaining_points` of all their grants, expired ones
   included, less what they owe.
+- A customer's journal has exactly one line for each purchase that earned points, each
+  redemption, and each refund that reversed points, with the same points and the same time.
 
 Also held by the service, with no database rule: refunds of a purchase never exceed its
 amount, and no more of a debt is paid off than is owed.
@@ -376,7 +388,7 @@ Each table can be read, one customer at a time:
 | `redemption`, `redemption_allocation` | `GET .../{customerId}/redemptions` |
 | `refund`, `refund_allocation` | `GET .../{customerId}/refunds` |
 | `debt_entry` | `GET .../{customerId}/debt` |
-| `ledger_entry` | `GET .../{customerId}/ledger` as stored, `.../activity` with causes spelled out |
+| `ledger_entry` | `GET .../{customerId}/activity`, each entry with the purchase, reward or refund behind it |
 | `reward` | `GET /api/v1/rewards` (active rewards only) |
 | `expiry_policy` | Not listed. The policy applied is on every grant |
 

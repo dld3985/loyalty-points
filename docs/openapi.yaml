@@ -10,8 +10,8 @@ info:
     `http://127.0.0.1:18081`, keep the first server ("this page's own origin") selected, and
     run the operations top to bottom with their example values: purchase, balance, tier,
     rewards, redeem, refund. Every value can be changed before pressing *Execute*. Then read
-    what was recorded under **History**: the activity first, then the grants of points, the
-    debt and the journal. **Customers** lists every customer id, to find one again.
+    what was recorded under **History**: the activity first, then the grants of points and
+    the debt. **Customers** lists every customer id, to find one again.
 
     **Sample customers.** Five are already recorded, to look at before recording anything:
     `sample-ava` (just joined), `sample-ben` (Silver, two redemptions), `sample-cara`
@@ -95,10 +95,17 @@ paths:
       operationId: listActivity
       summary: Everything that changed the customer's points, in words
       description: |
-        The journal entries, each with the purchase, reward or refund behind it and a
+        The journal of the customer's points: one signed entry for each time points were
+        earned (`EARN`, positive), spent (`REDEEM`, negative) or reversed by a refund
+        (`REFUND`, negative), each with the purchase, reward or refund behind it and a
         sentence describing it. A `REFUND` entry carries both the refund and the purchase it
-        refunded. This is the view to read first; the others show the same history one kind
-        of record at a time.
+        refunded. Entries are only ever added. This is the view to read first; the others
+        show the same history one kind of record at a time.
+
+        What the entries do not record: a purchase that earned no points; points that expire
+        (they stop counting and nothing is written); and debt being paid off, which moves
+        points the journal has already counted. So the entries add up to the points still in
+        the customer's grants less the points owed, which is `netPoints` until points expire.
 
         | Status | `code` | When |
         |---|---|---|
@@ -694,51 +701,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DebtHistory'
-        '400':
-          $ref: '#/components/responses/Invalid'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '406':
-          $ref: '#/components/responses/NotAcceptable'
-        '500':
-          $ref: '#/components/responses/Failed'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /api/v1/customers/{customerId}/ledger:
-    get:
-      tags: [History]
-      operationId: listLedger
-      summary: The journal of the customer's points, as stored
-      description: |
-        One signed entry for each time points were earned (`EARN`, positive), spent
-        (`REDEEM`, negative) or reversed by a refund (`REFUND`, negative), with the ids of
-        what caused it. Entries are only ever added. The activity view is the same entries
-        with their causes spelled out.
-
-        What the entries do not record: a purchase that earned no points; points that expire
-        (they stop counting and nothing is written); and debt being paid off, which moves
-        points the journal has already counted. So the entries add up to the points still in
-        the customer's grants less the points owed, which is `netPoints` until points expire.
-
-        | Status | `code` | When |
-        |---|---|---|
-        | 400 | `VALIDATION_FAILED` | `customerId`, `limit` or `before` breaks its rule; `violations` names it |
-        | 404 | `CUSTOMER_NOT_FOUND` | No purchase has ever been recorded for this customer |
-      parameters:
-        - $ref: '#/components/parameters/CustomerId'
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Before'
-        - $ref: '#/components/parameters/CorrelationId'
-      responses:
-        '200':
-          description: One page of journal entries
-          headers:
-            X-Correlation-Id:
-              $ref: '#/components/headers/CorrelationId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LedgerHistory'
         '400':
           $ref: '#/components/responses/Invalid'
         '404':
@@ -1772,72 +1734,6 @@ components:
         createdAt:
           type: string
           format: date-time
-    LedgerHistory:
-      type: object
-      required: [customerId, asOf, items]
-      properties:
-        customerId:
-          type: string
-        asOf:
-          type: string
-          format: date-time
-          description: When this page was read
-        items:
-          type: array
-          description: Newest first
-          items:
-            $ref: '#/components/schemas/LedgerEntry'
-        nextBefore:
-          type: integer
-          format: int64
-          description: Send as `before` for the next page. Absent on the last page.
-      example:
-        customerId: demo-1
-        asOf: '2026-12-18T01:50:26.104233Z'
-        items:
-          - entryId: 3
-            type: REFUND
-            points: -620
-            purchaseId: order-5001
-            refundId: refund-5001
-            createdAt: '2026-12-18T01:50:25.589694Z'
-          - entryId: 2
-            type: REDEEM
-            points: -300
-            redemptionId: 1
-            createdAt: '2026-12-18T01:50:25.558554Z'
-          - entryId: 1
-            type: EARN
-            points: 620
-            purchaseId: order-5001
-            createdAt: '2026-12-18T01:50:25.429567Z'
-    LedgerEntry:
-      type: object
-      required: [entryId, type, points, createdAt]
-      properties:
-        entryId:
-          type: integer
-          format: int64
-        type:
-          type: string
-          enum: [EARN, REDEEM, REFUND]
-        points:
-          type: integer
-          format: int64
-          description: Positive for EARN, negative for REDEEM and REFUND
-        purchaseId:
-          type: string
-          description: With EARN, the purchase that earned the points. With REFUND, the purchase refunded.
-        redemptionId:
-          type: integer
-          format: int64
-          description: With REDEEM
-        refundId:
-          type: string
-          description: With REFUND
-        createdAt:
-          type: string
-          format: date-time
     ActivityHistory:
       type: object
       required: [customerId, asOf, items]
@@ -1899,7 +1795,7 @@ components:
         entryId:
           type: integer
           format: int64
-          description: The same id as the journal entry it describes
+          description: The entry's number in the journal. A higher number is a later entry.
         type:
           type: string
           enum: [EARN, REDEEM, REFUND]

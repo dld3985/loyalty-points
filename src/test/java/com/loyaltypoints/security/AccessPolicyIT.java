@@ -47,7 +47,7 @@ class AccessPolicyIT {
                             .status())
                     .isEqualTo(401);
             assertThat(http.redeem(alice, "k1", "free-coffee").status()).isEqualTo(401);
-            assertThat(http.history(alice, "ledger").status()).isEqualTo(401);
+            assertThat(http.history(alice, "activity").status()).isEqualTo(401);
             assertThat(http.get("/api/v1/customers").status()).isEqualTo(401);
             assertThat(http.get(
                                     "/api/v1/customers/" + alice + "/balance",
@@ -84,10 +84,10 @@ class AccessPolicyIT {
             assertThat(http.get("/api/v1/rewards", "X-Test-Principal", alice).status())
                     .isEqualTo(200);
             // A customer's history is theirs alone, like their balance.
-            assertThat(http.get("/api/v1/customers/" + alice + "/ledger", "X-Test-Principal", "mallory")
+            assertThat(http.get("/api/v1/customers/" + alice + "/activity", "X-Test-Principal", "mallory")
                             .status())
                     .isEqualTo(403);
-            assertThat(http.get("/api/v1/customers/" + alice + "/ledger", "X-Test-Principal", alice)
+            assertThat(http.get("/api/v1/customers/" + alice + "/activity", "X-Test-Principal", alice)
                             .json()
                             .path("items"))
                     .hasSize(1);

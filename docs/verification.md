@@ -3,9 +3,10 @@
 Everything below was measured on 2026-12-17 and 18, on one machine: Windows 11, Docker
 Desktop, JDK 25. On 2026-12-18 the full build, the stack, the smoke test, the
 acceptance tests against the stack and the security scans were run again on the code as
-delivered. The load baseline is from earlier that day, before a command-line client was
-removed and names and constants were reorganised. Neither changed what a request does, and
-the baseline was not repeated.
+delivered, the last time after a duplicate view of the journal was removed. The load
+baseline is from earlier that day, before a command-line client was removed, names and
+constants were reorganised, and that view was removed. None of these changed what a
+request in the load mix does, and the baseline was not repeated.
 
 ## What was run
 
@@ -23,6 +24,7 @@ the baseline was not repeated.
 | History views and customer list | Yes: tests, Swagger UI page, developer console |
 | Data survives `docker compose down` and a start | Yes |
 | [data-model.md](data-model.md) against the database of the running stack | Agrees. By script: every table, column, type, optional column, key, reference, index and privilege, 514 comparisons; five errors planted in a copy were each caught. By reading: the patterns and ranges |
+| The journal against the purchases, redemptions and refunds | Agrees: it is exactly what they would rebuild. Checked by the tests after every sequence they record, and in the running stack for the sample customers (23 entries) |
 | Security scans: image, working tree, running API | Nothing found; [security.md](security.md#scans) |
 | Load baseline: 16 callers for 60 seconds | No errors; the numbers are in [performance.md](performance.md) |
 
@@ -102,7 +104,11 @@ it. On Linux and macOS the opener (`xdg-open`, `open`) was never run.
   as a problem document whose correlation id matched the header, with the hardening
   headers and no internal detail. Each was logged once, at the level of a refusal, with
   the same code and status; nothing was logged at ERROR; and no customer id, path, key or
-  body content was in the log. No customer was created by any of them.
+  body content was in the log. No customer was created by any of them. The sweep was run
+  before the duplicate view of the journal was removed, and not repeated after.
+- The removal of that view (`GET .../ledger`). The route now answers `404 NOT_FOUND` like
+  any route that does not exist, the activity answers as before, and the API description
+  the Swagger UI page serves lists 14 operations.
 - The three defects that review found, each now held by a test; see
   [security.md](security.md#scans).
 - The service under other programs than the example: a second program file with other

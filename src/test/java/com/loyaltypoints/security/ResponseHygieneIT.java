@@ -55,7 +55,7 @@ class ResponseHygieneIT {
                 api.send("POST", "/api/v1/customers/" + customer + "/purchases", "<a/>", "application/xml"),
                 api.get("/api/v1/customers/%2e%2e%2f%2e%2e%2fetc%2fpasswd/balance"),
                 api.get("/api/v1/customers/a%00b/balance"),
-                api.get("/api/v1/customers/" + customer + "/ledger?=&before=10"),
+                api.get("/api/v1/customers/" + customer + "/activity?=&before=10"),
                 api.get("/api/v1/customers?=&after=x"),
                 api.get("/api/v1/customers/" + "a".repeat(300) + "/balance"));
 

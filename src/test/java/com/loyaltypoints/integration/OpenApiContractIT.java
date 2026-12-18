@@ -175,7 +175,6 @@ class OpenApiContractIT {
         answers.put("RedemptionHistory", api.history(customer, "redemptions"));
         answers.put("RefundHistory", api.history(customer, "refunds"));
         answers.put("DebtHistory", api.history(customer, "debt"));
-        answers.put("LedgerHistory", api.history(customer, "ledger"));
         answers.put("ActivityHistory", api.history(customer, "activity"));
         answers.put("ActivityHistory (first of several pages)", api.history(customer, "activity?limit=1"));
         answers.put(

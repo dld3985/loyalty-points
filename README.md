@@ -98,7 +98,7 @@ Every setting, and the secrets: [docs/configuration.md](docs/configuration.md).
 | Tier status (extended) | Built: the program's own tiers, any number, by any names |
 | The program is configuration: name, currency, earn rate, expiry, tiers, rewards | Built: one file, and an operation that describes it |
 | Run and test the demo from a developer console (stretch) | Instructions for the browser's developer console; nothing to install |
-| Read-only views of what is recorded for a customer | Built: activity, purchases, grants of points, redemptions, refunds, debt, journal |
+| Read-only views of what is recorded for a customer | Built: activity, purchases, grants of points, redemptions, refunds, debt |
 | List of customers, for demonstrations | Built; off as shipped, on in the local stack |
 | Sample customers, for demonstrations | Built: a one-shot job; off as shipped, on in the local stack |
 | Log collection, metrics, alerting | Stubbed: the rules are written down, nothing runs them |
@@ -155,7 +155,7 @@ reference to the table it refers to.
 | `refund` | Each refund of a purchase, whole or part: the points it reversed and where they were found | Never changes |
 | `refund_allocation` | Each grant a refund took points back from, and how many | Never changes |
 | `debt_entry` | Each change in what a customer owes: owed for a refund, or paid off from a grant | Never changes |
-| `ledger_entry` | Each change to a customer's points, signed: the journal | Never changes |
+| `ledger_entry` | Each change to a customer's points, signed: the journal. A transaction log kept beside the records; nothing is worked out from it | Never changes |
 | `expiry_policy` | Each way of counting expiry that a program can choose | Changed only by a migration |
 
 A balance, a debt total and a tier are in no table. Each is worked out when it is read, so

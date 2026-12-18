@@ -130,7 +130,7 @@ public final class Http {
         return get("/api/v1/customers/" + customerId + "/tier");
     }
 
-    /** One of a customer's history views: purchases, points, redemptions, refunds, debt, ledger, activity. */
+    /** One of a customer's history views: purchases, grants, redemptions, refunds, debt, activity. */
     public Response history(String customerId, String viewAndQuery) {
         return get("/api/v1/customers/" + customerId + "/" + viewAndQuery);
     }

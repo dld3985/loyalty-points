@@ -19,9 +19,9 @@ class HistoryAT {
 
     private final Http api = AcceptanceTarget.http();
 
-    /** The seven views of one customer's history, by the last part of their route. */
+    /** The six views of one customer's history, by the last part of their route. */
     private static final List<String> HISTORY_VIEWS =
-            List.of("purchases", "grants", "redemptions", "refunds", "debt", "ledger", "activity");
+            List.of("purchases", "grants", "redemptions", "refunds", "debt", "activity");
 
     /** A customer who earned, spent, was refunded into debt and then earned their way out of it. */
     private record Story(
@@ -147,7 +147,7 @@ class HistoryAT {
 
     @Test
     @DisplayName(
-            "AC-32 GIVEN the same customer WHEN the redemptions, refunds, debt and journal are read THEN each shows what it took from which grant, and the debt and the journal add up to the balance")
+            "AC-32 GIVEN the same customer WHEN the redemptions, refunds, debt and activity are read THEN each shows what it took from which grant, and the debt and the activity add up to the balance")
     void ac32_historyShowsWhatWasSpentReversedAndOwed() {
         Story story = story();
         String customer = story.customer();
@@ -159,7 +159,7 @@ class HistoryAT {
         List<JsonNode> redemptions = history(customer, "redemptions");
         List<JsonNode> refunds = history(customer, "refunds");
         List<JsonNode> debt = history(customer, "debt");
-        List<JsonNode> ledger = history(customer, "ledger");
+        List<JsonNode> journal = history(customer, "activity");
         JsonNode balance = api.balance(customer).json();
 
         assertThat(redemptions).singleElement().satisfies(redemption -> {
@@ -199,17 +199,20 @@ class HistoryAT {
                 .isEqualTo(balance.path("debtPoints").asLong())
                 .isZero();
 
-        assertThat(ledger)
+        assertThat(journal)
                 .extracting(entry -> entry.path("type").asString())
                 .containsExactly("EARN", "REFUND", "EARN", "REDEEM", "EARN");
-        assertThat(ledger)
+        assertThat(journal)
                 .extracting(entry -> entry.path("points").asLong())
                 .containsExactly(100L, -100L, 30L, -50L, 100L);
-        assertThat(ledger.get(0).path("purchaseId").asString()).isEqualTo(story.third());
-        assertThat(ledger.get(1).path("refundId").asString()).isEqualTo(story.refundId());
-        assertThat(ledger.get(1).path("purchaseId").asString()).isEqualTo(story.first());
-        assertThat(ledger.get(3).path("redemptionId").asLong()).isEqualTo(story.redemptionId());
-        assertThat(sumOfPoints(ledger))
+        assertThat(journal.get(0).path("purchase").path("purchaseId").asString())
+                .isEqualTo(story.third());
+        assertThat(journal.get(1).path("refund").path("refundId").asString()).isEqualTo(story.refundId());
+        assertThat(journal.get(1).path("purchase").path("purchaseId").asString())
+                .isEqualTo(story.first());
+        assertThat(journal.get(3).path("redemption").path("redemptionId").asLong())
+                .isEqualTo(story.redemptionId());
+        assertThat(sumOfPoints(journal))
                 .isEqualTo(balance.path("netPoints").asLong())
                 .isEqualTo(80);
     }
@@ -254,12 +257,7 @@ class HistoryAT {
         assertThat(earned.path("points").asLong()).isEqualTo(620);
         assertThat(earned.path("purchase").path("amount").decimalValue()).isEqualByComparingTo("620.00");
         assertThat(earned.path("createdAt").asString()).isNotBlank();
-        // The same entries as the journal, and they add up to what the customer has less what they owe.
-        assertThat(activity)
-                .extracting(entry -> entry.path("entryId").asLong())
-                .containsExactlyElementsOf(history(customer, "ledger").stream()
-                        .map(entry -> entry.path("entryId").asLong())
-                        .toList());
+        // The entries add up to what the customer has less what they owe.
         assertThat(sumOfPoints(activity))
                 .isEqualTo(api.balance(customer).json().path("netPoints").asLong())
                 .isEqualTo(-300);
@@ -298,11 +296,11 @@ class HistoryAT {
         Response whole = api.history(customer, "purchases");
         assertThat(whole.json().path("items")).hasSize(6);
         assertThat(whole.json().has("nextBefore")).isFalse();
-        assertThat(api.history(customer, "ledger?limit=200").status()).isEqualTo(200);
+        assertThat(api.history(customer, "activity?limit=200").status()).isEqualTo(200);
 
         assertThat(List.of("limit=0", "limit=201", "limit=ten", "limit=", "limit=2&limit=3"))
                 .allSatisfy(query -> {
-                    Response refused = api.history(customer, "ledger?" + query);
+                    Response refused = api.history(customer, "activity?" + query);
                     assertThat(refused.status()).as(query).isEqualTo(400);
                     assertThat(refused.code()).as(query).isEqualTo("VALIDATION_FAILED");
                     assertThat(refused.json()
@@ -314,11 +312,11 @@ class HistoryAT {
                             .isEqualTo("limit");
                 });
         // A query string the server cannot parse at all is the caller's mistake, not a server fault.
-        Response unparseable = api.history(customer, "ledger?=&before=10");
+        Response unparseable = api.history(customer, "activity?=&before=10");
         assertThat(unparseable.status()).isEqualTo(400);
         assertThat(unparseable.code()).isEqualTo("MALFORMED_REQUEST");
         assertThat(List.of("before=0", "before=latest", "before=-1")).allSatisfy(query -> {
-            Response refused = api.history(customer, "ledger?" + query);
+            Response refused = api.history(customer, "activity?" + query);
             assertThat(refused.status()).as(query).isEqualTo(400);
             assertThat(refused.json().path("violations").path(0).path("field").asString())
                     .as(query)

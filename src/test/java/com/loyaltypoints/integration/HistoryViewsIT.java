@@ -125,7 +125,7 @@ class HistoryViewsIT {
             app.clock().set(Instant.parse("2026-06-11T00:00:00Z"));
             api.earn(customer, TestApp.unique("order"), "40.00");
             List<JsonNode> grants = items(api.history(customer, "grants"));
-            List<JsonNode> journal = items(api.history(customer, "ledger"));
+            List<JsonNode> journal = items(api.history(customer, "activity"));
 
             assertThat(lastMoment)
                     .singleElement()

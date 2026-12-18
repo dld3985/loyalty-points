@@ -5,7 +5,6 @@ import com.loyaltypoints.api.model.CustomerListResponse;
 import com.loyaltypoints.api.model.DebtItem;
 import com.loyaltypoints.api.model.GrantItem;
 import com.loyaltypoints.api.model.HistoryPage;
-import com.loyaltypoints.api.model.LedgerItem;
 import com.loyaltypoints.api.model.PurchaseItem;
 import com.loyaltypoints.api.model.RedemptionItem;
 import com.loyaltypoints.api.model.RefundItem;
@@ -76,14 +75,6 @@ public class HistoryController {
             @RequestParam(required = false) String limit,
             @RequestParam(required = false) String before) {
         return HistoryPage.from(history.debt(customerId, limit, before), DebtItem::from);
-    }
-
-    @GetMapping("/customers/{customerId}/ledger")
-    public HistoryPage<LedgerItem> ledger(
-            @PathVariable String customerId,
-            @RequestParam(required = false) String limit,
-            @RequestParam(required = false) String before) {
-        return HistoryPage.from(history.ledger(customerId, limit, before), LedgerItem::from);
     }
 
     @GetMapping("/customers/{customerId}/activity")

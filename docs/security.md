@@ -97,13 +97,14 @@ the program as configuration. Each run was against the rebuilt image, and each e
 the results in the table and no `5xx` line in the service's log during the active scan.
 One did not start that way: when the history views were added the active scan reported one
 warning, 16 server errors, described under "Found by the active scan" below. The active
-scan imported 12 URLs at first and imports 21 now.
+scan imported 12 URLs at first, 21 with the history views, and 20 since a duplicate view
+of the journal was removed.
 
 The last run was on 2026-12-18, on the code as committed, after the last corrections to
-error handling below:
+error handling below and the removal of that view:
 0 known vulnerabilities in the operating-system packages, the application or its bundled
 libraries (24 scan targets); nothing reported by the tree scan; ZAP 120 passed, 0 failed,
-0 warnings over 21 URLs; no `5xx` line.
+0 warnings over 20 URLs; no `5xx` line.
 
 The scanner sends the example values from the API description. `scripts/security-scan.ps1`
 gives it ids of its own, so the examples stay unused for the Swagger UI page.

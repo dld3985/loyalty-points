@@ -30,6 +30,15 @@ Each is a choice with a cost. The cost is stated so it can be disagreed with.
   available and a separate debt, never a negative grant. Grants keep the simple rule that they
   hold between nothing and what was granted; the cost is one more table and one more sum on
   every balance read.
+- **A journal kept beside the records vs. the journal as the source of truth.** Every change
+  to a customer's points also writes one signed line to `ledger_entry`. It is a
+  transaction log, and nothing is worked out from it: balances come from the grants,
+  because expiry belongs to a grant and the journal cannot say which points have expired.
+  Each line repeats what a purchase, a redemption or a refund already records. What that
+  buys: one ordered list of changes across all three; a second set of books, which the
+  tests compare with the grants, the debt and the records; and a place for expiry and
+  manual adjustments, which have no table of their own and are not written yet. The cost
+  is one more insert on every change, and a copy that only the service keeps in step.
 - **Tier computed when read vs. stored.** A tier can never be stale and needs no job to
   demote anyone. The cost is a sum over a year of purchases on every tier read, and no
   record of when a customer's tier changed.

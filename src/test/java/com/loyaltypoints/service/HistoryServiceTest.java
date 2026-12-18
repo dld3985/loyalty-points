@@ -194,9 +194,9 @@ class HistoryServiceTest {
     @Test
     @DisplayName("A customer who does not exist has no history, and an invalid page is refused before any read")
     void noHistoryForNobodyAndNoReadForABadPage() {
-        assertRefused(ErrorCode.CUSTOMER_NOT_FOUND, () -> service.ledger("nobody", null, null));
+        assertRefused(ErrorCode.CUSTOMER_NOT_FOUND, () -> service.activity("nobody", null, null));
         assertRefused(ErrorCode.VALIDATION_FAILED, () -> service.refunds("alice", "0", null));
-        assertRefused(ErrorCode.VALIDATION_FAILED, () -> service.ledger("alice", "201", null));
+        assertRefused(ErrorCode.VALIDATION_FAILED, () -> service.activity("alice", "201", null));
         verifyNoInteractions(db.history);
     }
 }

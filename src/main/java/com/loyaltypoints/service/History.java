@@ -96,16 +96,6 @@ public final class History {
             String purchaseId,
             Instant createdAt) {}
 
-    /** A journal entry as stored: signed points and the ids of what caused it. */
-    public record LedgerView(
-            long entryId,
-            String type,
-            long points,
-            String purchaseId,
-            Long redemptionId,
-            String refundId,
-            Instant createdAt) {}
-
     public record PurchaseSource(String purchaseId, BigDecimal amount, String currency) {}
 
     public record RedemptionSource(long redemptionId, String rewardCode, String rewardName) {}

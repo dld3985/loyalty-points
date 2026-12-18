@@ -149,7 +149,8 @@ rules) is listed under "Known gaps".
   repeated key. They do not search for substrings.
 - **Books that must balance.** After refunds, debt and repayment the tests check, in the
   database, that every grant's remaining points are what it was granted less what redemptions,
-  refunds and debt repayments took from it, and that the signed journal equals points held
+  refunds and debt repayments took from it, that the journal is exactly what the purchases,
+  redemptions and refunds would rebuild, and that the signed journal equals points held
   less points owed.
 - **The API description.** `OpenApiContractIT` compares `docs/openapi.yaml` with the routes
   the service maps and the error codes it defines, in both directions. It also makes one
@@ -178,17 +179,17 @@ on this page only.
 | Package | Lines | Unit lane alone | All lanes |
 |---|---|---|---|
 | `domain`, the rules | 241 | 97.1 % | 97.5 % |
-| `service` | 578 | 93.1 % | 100 % |
+| `service` | 572 | 94.1 % | 100 % |
 | `repository` | 395 | 3.5 % | 98.7 % |
-| `api`, the controllers | 34 | 0 % | 100 % |
-| `api.http` | 283 | 13.8 % | 92.9 % |
-| `api.model` | 200 | 0 % | 100 % |
+| `api`, the controllers | 33 | 0 % | 100 % |
+| `api.http` | 302 | 13.6 % | 92.4 % |
+| `api.model` | 191 | 0 % | 100 % |
 | `config` | 93 | 69.9 % | 100 % |
 | `demo` | 78 | 0 % | 92.3 % |
 | `security` | 24 | 0 % | 100 % |
-| Whole application | 1,929 | 46.1 % | 98.0 % |
+| Whole application | 1,932 | 46.2 % | 97.8 % |
 
-Of 574 branches, all lanes together ran 84.8 %.
+Of 592 branches, all lanes together ran 85.1 %.
 
 - **Enforced.** `verify` fails if the unit tests alone run less than 95 % of the lines of
   `domain` or 90 % of `service`. The floors are what was measured, rounded down. They stop
@@ -246,6 +247,9 @@ A test that cannot fail proves nothing. These deliberate defects have been tried
   was written first and failed against the code as it stood: a controller failing after it
   had begun its answer, and a caller hanging up. For the third, a refusal logged twice,
   the fix was taken out again and the new test failed.
+- A journal entry written with a time one second off. The sums still agreed, so the older
+  checks passed; the check that the journal is what the records would rebuild failed in
+  seven tests.
 
 No other mutation was tried. `failureAfterTheResponseHasStarted` was not given one: it
 failed against the code as it stood when the test was written, which is how three defects

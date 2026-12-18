@@ -42,8 +42,9 @@ have a flag, off: [configuration.md](configuration.md#features-not-built).
 - All changes to one customer's points happen one at a time.
 - History is read one customer at a time, newest first. There is no search, no date
   range, no total count, and no view across customers other than the list of ids.
-- The journal has no entry for points that expire, for a purchase too small to earn a
-  point, or for debt being paid off. The grants and the debt view show those.
+- The journal, read as the activity, has no entry for points that expire, for a purchase
+  too small to earn a point, or for debt being paid off. The grants and the debt view show
+  those. It is a log kept beside the records, not what balances are worked out from.
 - Discontinued rewards and the expiry offerings cannot be read through the API.
 
 **Demo and tooling**
