@@ -82,6 +82,8 @@ public class SampleData implements ApplicationRunner {
                 recorded++;
             } catch (LoyaltyException refused) {
                 // A deployment configured so that a story cannot happen still starts; it has one customer fewer.
+                // TODO(FW-04): each step of a story is its own transaction, so a story refused part-way
+                // leaves the steps before it recorded. One transaction per story would leave nothing.
                 log.atWarn()
                         .addKeyValue(LogFields.ERROR_CODE, refused.code())
                         .log("Sample customer {} could not be recorded under this configuration", ids.get(i));

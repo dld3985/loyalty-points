@@ -3,16 +3,14 @@
 Everything below was measured on 2026-12-17 and 18, on one machine: Windows 11, Docker
 Desktop, JDK 25. On 2026-12-18 the full build, the stack, the smoke test, the
 acceptance tests against the stack and the security scans were run again on the code as
-delivered, the last time after a duplicate view of the journal was removed. The load
-baseline is from earlier that day, before a command-line client was removed, names and
-constants were reorganised, and that view was removed. None of these changed what a
-request in the load mix does, and the baseline was not repeated.
+delivered, the last time after the balance read was put on one snapshot. The load
+baseline was taken again on that code.
 
 ## What was run
 
 | Check | Result |
 |---|---|
-| `mvnw verify`: format, style, layering, all tests, coverage floors | 263 pass, 0 skipped; floors met |
+| `mvnw verify`: format, style, layering, all tests, coverage floors | 264 pass, 0 skipped; floors met |
 | How much of the code the tests run | Measured; by package in [testing-strategy.md](testing-strategy.md#coverage) |
 | Start command brings the stack up healthy, from an empty database | Yes (about 30 s) |
 | Start command a second time replaces nothing | Yes (about 10 s) |
@@ -26,7 +24,8 @@ request in the load mix does, and the baseline was not repeated.
 | [data-model.md](data-model.md) against the database of the running stack | Agrees. By script: every table, column, type, optional column, key, reference, index and privilege, 514 comparisons; five errors planted in a copy were each caught. By reading: the patterns and ranges |
 | The journal against the purchases, redemptions and refunds | Agrees: it is exactly what they would rebuild. Checked by the tests after every sequence they record, and in the running stack for the sample customers (23 entries) |
 | Security scans: image, working tree, running API | Nothing found; [security.md](security.md#scans) |
-| Load baseline: 16 callers for 60 seconds | No errors; the numbers are in [performance.md](performance.md) |
+| Load baseline: 16 callers for 60 seconds, on the code as delivered | No errors; the numbers are in [performance.md](performance.md) |
+| Every release checkpoint, with its state | [release-readiness.md](release-readiness.md) |
 
 **Other hosts.** The service runs in a Linux container, so what is deployed is the same
 wherever Docker runs, and that was judged enough: no host but this one is tested. The `sh`
@@ -111,6 +110,15 @@ it. On Linux and macOS the opener (`xdg-open`, `open`) was never run.
   the same code and status; nothing was logged at ERROR; and no customer id, path, key or
   body content was in the log. No customer was created by any of them. The sweep was run
   before the duplicate view of the journal was removed, and not repeated after.
+- That a balance read shows one moment. One customer was refunded into debt and repaid,
+  over and over, while eight callers read the balance. Before the fix, 320 of 34,350 reads
+  showed 50 points available and 50 owed at once, which the customer never had. After it,
+  on the redeployed service, 0 of 24,908. A test holds it
+  (`aBalanceReadDuringARefundSeesOneMoment`); it failed before the fix.
+- Shared components and transactions, by reading every class: no component declares a
+  scope other than the default or is created by hand; each write is one transaction under
+  the customer's lock; no other read depends on two queries agreeing. What was found and
+  left is in [release-readiness.md](release-readiness.md#future-work).
 - The removal of that view (`GET .../ledger`). The route now answers `404 NOT_FOUND` like
   any route that does not exist, the activity answers as before, and the API description
   the Swagger UI page serves lists 14 operations.

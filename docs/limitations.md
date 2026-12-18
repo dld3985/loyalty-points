@@ -72,7 +72,8 @@ have a flag, off: [configuration.md](configuration.md#features-not-built).
 
 ## Left for later
 
-Known, small, and not done in this demonstration:
+Known, small, and not done in this demonstration. The larger pieces of future work are
+listed in [release-readiness.md](release-readiness.md#future-work).
 
 - The timeouts on the service's database role are set when the database is first created.
   Applying them again on every start, from the migration job, would let a running

@@ -67,6 +67,8 @@ Decided by the builder on 2026-12-17 and 18:
 | One word, one name | `grant` for a batch of points with its own expiry, everywhere; a purchase's time is `recordedAt`; the rewards list is wrapped like the other lists; one suffix for what a query returns. Nothing had to be preserved, so the migrations were squashed into one baseline |
 | Size | The large services and test classes are split |
 | Choosing on the Swagger UI page | A redemption offers the example program's rewards, and three keys, as lists to choose from. The lists only fill in what is sent: the reward stays in the JSON body, the `Idempotency-Key` stays required, and the API is unchanged |
+| Release readiness | One page lists every release checkpoint with its gate or goal, what holds it, the result and its state, the goals still to be agreed, and the work left for later: [release-readiness.md](release-readiness.md). A large change or improvement found from now on is listed there, with a `TODO` where it would attach, and not made |
+| Shared components and transactions | Reviewed on 2026-12-18. Every component is a single shared instance and safe to share; nothing was changed. Each write is one transaction under the customer's lock. One defect was found and fixed: a balance read could show a moment that never existed (AC-40) |
 | The journal | A transaction log: one signed line written beside every change to a customer's points. Nothing is worked out from it; balances come from the grants. It is kept for the ordered record, as a second set of books for the tests, and as the place for expiry and adjustments later. It is read through the activity. A second view of the same entries, as stored, was removed on 2026-12-18 as a duplicate |
 | Program administration | By file. An administration API was considered on 2026-12-18 and not built; the file-based design stays, and such an API could be added to it later |
 | Documentation | A short README that routes to one page per subject under `docs/`. Its Design section covers the full data model; each column and rule is on a page of its own |
@@ -209,6 +211,7 @@ Decided by the implementer, open to challenge:
 | AC-37 | GIVEN a program file WHEN the service starts THEN it runs that program and describes it on request: its name, currency, earn rate, expiry and tiers. Tiers are the program's own, any number by any names, including a tier every customer holds; a customer below the lowest has no tier; a program without tiers, which is what the service is with no program file, gives nobody one. Levels that are unnamed, named twice or not increasing stop startup |
 | AC-38 | GIVEN a program's rewards WHEN the migration job runs THEN the catalog holds exactly those as redeemable: new ones added, changed ones updated, dropped ones made inactive and kept for the redemptions that name them. The service's own role cannot write the catalog |
 | AC-39 | GIVEN a planned feature that is not built WHEN its flag is switched on THEN the service refuses to start: authentication with no access policy supplied, rate limiting, the program administration API. Every such flag is off as shipped |
+| AC-40 | GIVEN a refund that turns available points into debt WHEN the balance is read at the same moment THEN it shows the balance before the refund or the balance after it, never points both available and owed |
 
 Security criteria SEC-01 to SEC-11 are listed in [security.md](security.md). The log fields,
 error catalog and alert conditions are in [observability.md](observability.md).
@@ -259,6 +262,7 @@ Lanes: **U** unit (`*Test`, no containers), **I** integration (`*IT`, real Postg
 | AC-37 | U `TierRulesTest.tiersAreTheProgramsOwn`, `tierLevelsMustBeNamedAndIncrease`, `ConfigurationTest.aProgramNeedsNeitherTiersNorRewards`; I `ProgramIT.theProgramDescribesItself`, `anotherCompanysProgram`, `aProgramWithoutTiers` |
 | AC-38 | I `ProgramIT.theCatalogFollowsTheProgram`; S `DatabasePrivilegesIT.applicationRoleIsLeastPrivilege` |
 | AC-39 | I `StartupRefusalIT.unbuiltFeaturesCannotBeSwitchedOn` |
+| AC-40 | I `RefundPersistenceIT.aBalanceReadDuringARefundSeesOneMoment` |
 
 Acceptance tests that move the clock (AC-14, AC-15, AC-27, AC-30) are skipped when the suite is
 pointed at an already-deployed stack, because a deployed service's clock cannot be controlled

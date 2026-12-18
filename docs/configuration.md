@@ -103,7 +103,9 @@ connections.
 ## Features not built
 
 Planned features have a flag each under `loyalty.features`, all off, and a `TODO(<flag>)` in
-the code where the feature would attach; searching the source for `TODO(` lists them. A flag
+the code where the feature would attach; searching the source for `TODO(` lists them, along
+with the smaller improvements marked `TODO(FW-nn)` in
+[release-readiness.md](release-readiness.md#future-work). A flag
 is not a switch for something half-built: the service refuses to start with one on and
 nothing behind it.
 

@@ -7,12 +7,12 @@ one fails: [development.md](development.md#code-standards).
 | Lane | Tests | What it proves | Needs |
 |---|---|---|---|
 | Unit | 184 | What each service decides, with the database stood in for; rounding, expiry arithmetic (leap day, zones, daylight saving), redemption order, refund arithmetic, tiers, validation, paging, error-code and customer-reference contracts, the API model against the API description | JDK only |
-| Integration | 35 | Stored data, concurrent retries, redemptions and refunds, rollback, books that balance after refunds and debt, a busy or unreachable database, configurable offerings, startup refusal, features that are not built, the customer list switch, expired grants, the sample-data job, other programs than the example and the catalog following them, the API description against the service | Docker |
+| Integration | 36 | Stored data, concurrent retries, redemptions and refunds, a balance read while refunds commit, rollback, books that balance after refunds and debt, a busy or unreachable database, configurable offerings, startup refusal, features that are not built, the customer list switch, expired grants, the sample-data job, other programs than the example and the catalog following them, the API description against the service | Docker |
 | Acceptance | 28 | Each numbered criterion, black-box over HTTP | Docker |
 | Security | 16 | Injection, oversized input, error and log hygiene including requests the server refuses and failures after a response has started, database privileges, access-policy seam. The scans are separate: `scripts/security-scan.ps1` | Docker |
 | Performance | none | A measured baseline with no pass/fail target: `scripts/perf.ps1` | Compose stack |
 
-`./mvnw test` runs the unit lane. `./mvnw verify` runs the four test lanes, 263 tests, in
+`./mvnw test` runs the unit lane. `./mvnw verify` runs the four test lanes, 264 tests, in
 about a minute here. The count for each lane is kept on this page only.
 
 `./mvnw` in this page is `sh mvnw` on Linux and macOS, where the file may not be marked
@@ -174,14 +174,15 @@ Four tests (AC-14, AC-15, AC-27, AC-30) are skipped in this mode because they mu
 
 ## Coverage
 
-Measured by JaCoCo in every `./mvnw verify`. These figures are from 2026-12-18, and are kept
-on this page only.
+Measured by JaCoCo in every `./mvnw verify`. These figures are from 2026-12-18 and are kept
+on this page; the totals are repeated in [release-readiness.md](release-readiness.md). A
+few branches depend on timing, so the last digit moves from run to run.
 
 | Package | Lines | Unit lane alone | All lanes |
 |---|---|---|---|
 | `domain`, the rules | 241 | 97.1 % | 97.5 % |
 | `service` | 572 | 94.1 % | 100 % |
-| `repository` | 395 | 3.5 % | 98.7 % |
+| `repository` | 395 | 3.5 % | 98.5 % |
 | `api`, the controllers | 33 | 0 % | 100 % |
 | `api.http` | 302 | 13.6 % | 92.4 % |
 | `api.model` | 191 | 0 % | 100 % |
@@ -190,7 +191,7 @@ on this page only.
 | `security` | 24 | 0 % | 100 % |
 | Whole application | 1,932 | 46.2 % | 97.8 % |
 
-Of 592 branches, all lanes together ran 85.1 %.
+Of 592 branches, all lanes together ran 84.6 %.
 
 - **Enforced.** `verify` fails if the unit tests alone run less than 95 % of the lines of
   `domain` or 90 % of `service`. The floors are what was measured, rounded down. They stop
@@ -250,6 +251,9 @@ A test that cannot fail proves nothing. These deliberate defects have been tried
   the fix was taken out again and the new test failed.
 - A reward's cost changed in the list the Swagger UI page offers. The test that holds
   that list to the program file failed.
+- A balance read at the default isolation. `aBalanceReadDuringARefundSeesOneMoment` was
+  written first and failed against the code as it stood, on a balance with 50 points
+  available and 50 owed; it passes with the read on one snapshot.
 - A journal entry written with a time one second off. The sums still agreed, so the older
   checks passed; the check that the journal is what the records would rebuild failed in
   seven tests.

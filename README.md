@@ -224,7 +224,8 @@ Each trade-off with its cost, and when a modular monolith would be the better st
   list of every customer id, and the sample customers.
 
 The full list: [docs/limitations.md](docs/limitations.md). What blocks a real release:
-[docs/security.md](docs/security.md).
+[docs/security.md](docs/security.md). Every release checkpoint with its state, and the work left
+for later: [docs/release-readiness.md](docs/release-readiness.md).
 
 ## Working on the code
 
@@ -260,6 +261,7 @@ repository: [docs/development.md](docs/development.md).
 | Read the errors and logs, and what to alert on | [docs/observability.md](docs/observability.md) |
 | See the load baseline | [docs/performance.md](docs/performance.md) |
 | Know what was measured, and what was not | [docs/verification.md](docs/verification.md) |
+| See whether it is ready to release, gate by gate, and what is left for later | [docs/release-readiness.md](docs/release-readiness.md) |
 
 ## Verified
 

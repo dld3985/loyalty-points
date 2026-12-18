@@ -30,6 +30,15 @@ Each is a choice with a cost. The cost is stated so it can be disagreed with.
   available and a separate debt, never a negative grant. Grants keep the simple rule that they
   hold between nothing and what was granted; the cost is one more table and one more sum on
   every balance read.
+- **The balance read from one snapshot vs. at the default isolation.** A balance is two
+  queries: what is available, and what is owed. At the default isolation each query sees
+  what was committed when it ran, so a refund committing between them produced a balance
+  the customer never had; that was seen on the running service. The read now uses one
+  snapshot for both. The cost is two more round trips for each balance read, measured at
+  about 9 % of throughput on a load that is mostly balance reads
+  ([performance.md](performance.md#what-reading-the-balance-from-one-snapshot-costs)).
+  Writes stay at the default: they take the customer's lock first, so nothing they read
+  can change under them.
 - **A journal kept beside the records vs. the journal as the source of truth.** Every change
   to a customer's points also writes one signed line to `ledger_entry`. It is a
   transaction log, and nothing is worked out from it: balances come from the grants,

@@ -66,6 +66,9 @@ public class PurchaseService {
         String customerId = Identifiers.customerId(customerIdInput);
         String purchaseId = Identifiers.purchaseId(purchaseIdInput);
         long amountMinor = currency.toMinorUnits(amount, currencyCode);
+        // TODO(FW-02): this is read before the customer's lock is taken; a redemption and a
+        // refund read it after. A purchase kept waiting for the lock is stamped with when it
+        // arrived, which can be earlier than a change that committed before it.
         Instant now = time.now();
         Instant occurredAt = occurredAtInput == null ? null : occurredAtInput.truncatedTo(ChronoUnit.MICROS);
         if (occurredAt != null && occurredAt.isAfter(now.plus(futurePurchaseTolerance))) {
@@ -87,6 +90,8 @@ public class PurchaseService {
             // Points earned while the customer owes points from a refund go to that debt first.
             appliedToDebt = account.settleDebt(customerId, now);
         }
+        // TODO(FW-03): this event, like the redemption's and the refund's, is written before the
+        // transaction commits. If the commit fails it stays in the log, followed by the failure.
         log.atInfo()
                 .addKeyValue(LogFields.EVENT, LogFields.Events.PURCHASE_RECORDED)
                 .addKeyValue(LogFields.PURCHASE_ID, purchaseId)

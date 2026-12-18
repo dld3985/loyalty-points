@@ -7,11 +7,19 @@ import com.loyaltypoints.support.Concurrently;
 import com.loyaltypoints.support.Http;
 import com.loyaltypoints.support.Http.Response;
 import com.loyaltypoints.support.TestApp;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.JsonNode;
 
 /** Real PostgreSQL: what refunds and debt actually store, and what happens when they race. */
 @Tag("integration")
@@ -102,6 +110,49 @@ class RefundPersistenceIT {
                 .isEqualTo(9_000);
         // 10.00 is left of the purchase, which earns 10.
         assertThat(api.availablePoints(customer)).isEqualTo(10);
+        Books.assertBalanced(db, customer);
+    }
+
+    @Test
+    @DisplayName(
+            "A balance read while a refund turns available points into debt shows the moment before or the moment after, never points both available and owed")
+    void aBalanceReadDuringARefundSeesOneMoment() throws Exception {
+        String customer = TestApp.unique("it-read-race");
+        api.earn(customer, TestApp.unique("order"), "0.50");
+        AtomicBoolean writing = new AtomicBoolean(true);
+        AtomicInteger reads = new AtomicInteger();
+        List<String> neverExisted = Collections.synchronizedList(new ArrayList<>());
+        ExecutorService readers = Executors.newFixedThreadPool(4);
+        try {
+            for (int reader = 0; reader < 4; reader++) {
+                readers.submit(() -> {
+                    while (writing.get()) {
+                        JsonNode balance = api.balance(customer).json();
+                        reads.incrementAndGet();
+                        if (balance.path("availablePoints").asLong() > 0
+                                && balance.path("debtPoints").asLong() > 0) {
+                            neverExisted.add(balance.toString());
+                        }
+                    }
+                });
+            }
+            // After every one of these the customer has points available or points owed, never both:
+            // 100 available; 50 available; nothing available and 50 owed; nothing of either.
+            for (int cycle = 0; cycle < 60; cycle++) {
+                String order = TestApp.unique("order");
+                api.earn(customer, order, "100.00");
+                api.redeem(customer, "race-" + cycle, "free-coffee");
+                api.refund(customer, order, TestApp.unique("refund"), "100.00");
+                api.earn(customer, TestApp.unique("order"), "50.00");
+            }
+        } finally {
+            writing.set(false);
+            readers.shutdown();
+            assertThat(readers.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThat(reads.get()).isGreaterThan(200);
+        assertThat(neverExisted).isEmpty();
         Books.assertBalanced(db, customer);
     }
 }

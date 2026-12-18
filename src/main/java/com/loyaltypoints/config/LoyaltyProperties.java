@@ -163,8 +163,9 @@ public record LoyaltyProperties(
     /**
      * Features that are planned and not built. Each has its flag here, off, and a
      * {@code TODO(<flag>)} in the code where it would attach, so what is missing can be listed
-     * by searching for {@code TODO(}. A flag cannot be switched on with nothing behind it: the
-     * application refuses to start.
+     * by searching for {@code TODO(}. The same search finds the smaller improvements left for
+     * later, marked {@code TODO(FW-nn)} and listed in docs/release-readiness.md. A flag cannot
+     * be switched on with nothing behind it: the application refuses to start.
      *
      * @param authentication  the service checks who is calling. On, it needs an
      *                        {@code AccessPolicy} bean to be supplied; none is shipped
