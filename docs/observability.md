@@ -113,8 +113,8 @@ addresses no one customer. Where the list is switched off, the request is a
 | `INSUFFICIENT_POINTS`, `REWARD_UNAVAILABLE`, `REFUND_EXCEEDS_PURCHASE` | 409 | INFO | Ordinary business refusals |
 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` | 413, 415 | INFO | |
 | `CURRENCY_NOT_SUPPORTED` | 422 | INFO | |
-| `INTERNAL_ERROR` | 500 | ERROR | A defect. Cause is the exception's class |
-| `SERVICE_UNAVAILABLE` | 503 | WARN or ERROR | `database_busy` (WARN) or `database_unreachable` (ERROR). Sent with `Retry-After: 1` |
+| `INTERNAL_ERROR` | 500 | ERROR | A defect. Cause is the exception's class. At WARN in two cases that are usually the caller's doing: `client_disconnected` and `response_already_committed` |
+| `SERVICE_UNAVAILABLE` | 503 | WARN or ERROR | `database_busy` (WARN) or `database_unreachable` (ERROR). Sent with `Retry-After`: one second, unless the deployment sets another |
 
 `loyalty.error_cause` values other than a class name:
 
@@ -124,12 +124,14 @@ addresses no one customer. Where the list is switched off, the request is a
 | `database_unreachable` | No connection could be had, or the server went away: SQLSTATE class `08`, `53` or `57`, the pool timing out, or a commit or rollback failing with no SQLSTATE at all |
 | `container_status_<n>` | The servlet container refused the request with status `n` before the application saw it |
 | `error_dispatch` | The failure arrived through the container's error page |
+| `client_disconnected` | The caller hung up before it could be answered. Logged at WARN: nothing is wrong with the service. No problem document is written, because nobody is left to read it |
 | `response_already_committed` | The failure came after part of the response had been sent, usually because the caller hung up. Logged at WARN; see "A failure after the response has started" |
 
 ### A failure after the response has started
 
 Once the status line and part of the body have been sent, they cannot be taken back, and no
-problem document can follow them. What happens instead:
+problem document can follow them. What happens instead, whether the failure is raised in a
+filter or inside a controller:
 
 - The connection is closed without the body being finished, so a caller sees a truncated
   response, not a complete one.
@@ -238,6 +240,10 @@ refuses to start otherwise. The Compose health check uses readiness, so the cont
 ## What is deliberately not logged
 
 - The customer id, the raw path and the query string.
+- A second line for the same refusal. The framework writes one of its own, at WARN, for a
+  request with a method the route does not support (logger
+  `org.springframework.web.servlet.PageNotFound`). That logger is switched off: the
+  service's `request_refused` event already records it, once, at INFO.
 - Request and response bodies, and request headers, including `Idempotency-Key`.
 - Secrets. Configuration errors name the setting and never print its value.
 - Row values from database errors. PostgreSQL attaches them to an error's detail

@@ -9,10 +9,10 @@ one fails: [development.md](development.md#code-standards).
 | Unit | 184 | What each service decides, with the database stood in for; rounding, expiry arithmetic (leap day, zones, daylight saving), redemption order, refund arithmetic, tiers, validation, paging, error-code and customer-reference contracts, the API model against the API description | JDK only |
 | Integration | 34 | Stored data, concurrent retries, redemptions and refunds, rollback, books that balance after refunds and debt, a busy or unreachable database, configurable offerings, startup refusal, features that are not built, the customer list switch, expired grants, the sample-data job, other programs than the example and the catalog following them, the API description against the service | Docker |
 | Acceptance | 28 | Each numbered criterion, black-box over HTTP | Docker |
-| Security | 13 | Injection, oversized input, error and log hygiene including requests the server refuses and failures after a response has started, database privileges, access-policy seam. The scans are separate: `scripts/security-scan.ps1` | Docker |
+| Security | 16 | Injection, oversized input, error and log hygiene including requests the server refuses and failures after a response has started, database privileges, access-policy seam. The scans are separate: `scripts/security-scan.ps1` | Docker |
 | Performance | none | A measured baseline with no pass/fail target: `scripts/perf.ps1` | Compose stack |
 
-`./mvnw test` runs the unit lane. `./mvnw verify` runs the four test lanes, 259 tests, in
+`./mvnw test` runs the unit lane. `./mvnw verify` runs the four test lanes, 262 tests, in
 about a minute here. The count for each lane is kept on this page only.
 
 `./mvnw` in this page is `sh mvnw` on Linux and macOS, where the file may not be marked
@@ -242,6 +242,10 @@ A test that cannot fail proves nothing. These deliberate defects have been tried
 - Three imports across the layering rules after the packages were reorganised: a controller
   reaching into the repository layer, request plumbing using the servlet container, and a
   service reaching into `api.http`. Each was refused.
+- Three defects in logging and error handling, found in a last review. For two the test
+  was written first and failed against the code as it stood: a controller failing after it
+  had begun its answer, and a caller hanging up. For the third, a refusal logged twice,
+  the fix was taken out again and the new test failed.
 
 No other mutation was tried. `failureAfterTheResponseHasStarted` was not given one: it
 failed against the code as it stood when the test was written, which is how three defects

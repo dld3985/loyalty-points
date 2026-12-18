@@ -31,6 +31,13 @@ final class Problems {
     /** Request attribute holding the {@link ErrorCode} of a failed request, for the access log. */
     static final String ERROR_CODE_ATTRIBUTE = Problems.class.getName() + ".errorCode";
 
+    /**
+     * Request attribute holding a failure that an exception handler met after the response had
+     * begun, and so could not answer. {@link CorrelationFilter} raises it again.
+     */
+    static final String FAILED_AFTER_RESPONSE_STARTED_ATTRIBUTE =
+            Problems.class.getName() + ".failedAfterResponseStarted";
+
     private static final Logger log = LoggerFactory.getLogger(LOGGER);
 
     private Problems() {}

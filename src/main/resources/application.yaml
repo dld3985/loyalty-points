@@ -74,6 +74,11 @@ management:
         enabled: true
 
 logging:
+  level:
+    # The framework writes a line of its own, at WARN, for a request with a method the route
+    # does not support. The service already records every refusal once, at the level its code
+    # calls for, so the second line is switched off.
+    org.springframework.web.servlet.PageNotFound: "OFF"
   structured:
     format:
       console: ecs

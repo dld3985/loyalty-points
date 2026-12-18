@@ -11,7 +11,7 @@ the baseline was not repeated.
 
 | Check | Result |
 |---|---|
-| `mvnw verify`: format, style, layering, all tests, coverage floors | 259 pass, 0 skipped; floors met |
+| `mvnw verify`: format, style, layering, all tests, coverage floors | 262 pass, 0 skipped; floors met |
 | How much of the code the tests run | Measured; by package in [testing-strategy.md](testing-strategy.md#coverage) |
 | Start command brings the stack up healthy, from an empty database | Yes (about 30 s) |
 | Start command a second time replaces nothing | Yes (about 10 s) |
@@ -96,6 +96,14 @@ it. On Linux and macOS the opener (`xdg-open`, `open`) was never run.
   controllers). The full build passed, three forbidden imports across the new lines were
   each refused, and the deployed service answered a request and a refusal as before, the
   refusal with its problem document, correlation id and log line.
+- A last sweep of the running service: 28 kinds of failing request, from an unknown route
+  to headers the container refuses. Each was answered with the expected status and code,
+  as a problem document whose correlation id matched the header, with the hardening
+  headers and no internal detail. Each was logged once, at the level of a refusal, with
+  the same code and status; nothing was logged at ERROR; and no customer id, path, key or
+  body content was in the log. No customer was created by any of them.
+- The three defects that review found, each now held by a test; see
+  [security.md](security.md#scans).
 - The service under other programs than the example: a second program file with other
   tier names, a tier every customer holds and another earn rate; no program file at all;
   and the migration job making the catalog follow a changed program and back. Three
@@ -143,6 +151,8 @@ it. On Linux and macOS the opener (`xdg-open`, `open`) was never run.
   load mix is balance reads, purchases and redemptions. Of the history views only the
   query plans were read, for a customer with 20 records.
 - The Swagger UI page in any browser but the one it was tried in.
+- A caller really hanging up. The test raises the exception a broken connection produces;
+  no connection was dropped part-way through an answer.
 - The service started from an IDE. It was started from a terminal with the same variables.
 - The developer-console walkthrough typed or pasted into a console by hand, and the
   "allow pasting" prompt some browsers show. Automation ran the same code in the page.

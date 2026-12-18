@@ -68,12 +68,12 @@ release blockers.
 | SEC-02 | Oversized bodies get `413`; absurd numbers and deep nesting are refused quickly | `HostileInputIT.oversizedAndHostileInputIsRefused` |
 | SEC-03 | Unknown fields, wrong types and missing bodies are refused, not ignored | `HostileInputIT.strictRequestParsing` |
 | SEC-04 | Every error response is a problem document with a code and correlation id, and reveals no internals or server banner | `ResponseHygieneIT.errorsRevealNoInternals` |
-| SEC-05 | Logs are structured and correlated, name the customer only by keyed reference, and are free of secrets and customer ids | `LogHygieneIT.logsAreStructuredAndClean` |
+| SEC-05 | Logs are structured and correlated, name the customer only by keyed reference, and are free of secrets and customer ids. A refusal is recorded once, by the service, also when the framework raises it | `LogHygieneIT.logsAreStructuredAndClean`, `aRefusalRaisedByTheFrameworkIsLoggedOnce` |
 | SEC-06 | The service's database role cannot alter structure, delete, or rewrite history, including refunds and debt (23 statements tried) | `DatabasePrivilegesIT.applicationRoleIsLeastPrivilege` |
 | SEC-07 | Hardening headers on every response | `ResponseHygieneIT.securityHeaders` |
 | SEC-08 | A supplied access policy guards every API route, the history views and the customer list included; it can refuse the customer list to a caller it lets read the rewards; a denial is logged as a warning naming the targeted customer by reference | `AccessPolicyIT.accessPolicySeamGuardsEveryRoute` |
 | SEC-09 | Only the health endpoint is exposed by management | `ResponseHygieneIT.onlyHealthIsExposed` |
-| SEC-10 | A request refused by the servlet container, or a failure that escapes the application, is still a problem document and is logged once. That holds for requests no HTTP client would send (oversized headers, illegal characters in the request line). A failure after the response has started cannot be a problem document: the response is cut short, nothing is appended to it, and it is logged once with the status already sent | `FailuresOutsideTheApplicationIT.failuresOutsideTheApplicationAreAnsweredAndLogged`, `FailuresOutsideTheApplicationIT.requestsNoClientWouldSendAreRefused`, `FailuresOutsideTheApplicationIT.failureAfterTheResponseHasStarted` |
+| SEC-10 | A request refused by the servlet container, or a failure that escapes the application, is still a problem document and is logged once. That holds for requests no HTTP client would send (oversized headers, illegal characters in the request line). A failure after the response has started cannot be a problem document: the response is cut short, nothing is appended to it, and it is logged once with the status already sent | `FailuresOutsideTheApplicationIT.failuresOutsideTheApplicationAreAnsweredAndLogged`, `FailuresOutsideTheApplicationIT.requestsNoClientWouldSendAreRefused`, `FailuresOutsideTheApplicationIT.failureAfterTheResponseHasStarted`, `failureInsideAControllerAfterTheResponseHasStarted` (the same, when a controller fails after beginning its answer), `aCallerWhoHangsUpIsNotAServerFault` (recorded once, as a warning) |
 | SEC-11 | A database error is logged with its SQLSTATE and stack trace, without the row values PostgreSQL attaches to it | `LogHygieneIT.databaseErrorDetailStaysOutOfLogsAndResponses` |
 
 ## Scans
@@ -99,8 +99,8 @@ One did not start that way: when the history views were added the active scan re
 warning, 16 server errors, described under "Found by the active scan" below. The active
 scan imported 12 URLs at first and imports 21 now.
 
-The last run was on 2026-12-18, on the code as delivered and a stack rebuilt from nothing,
-after each secret was given one name and the sample-data job stopped receiving the log key:
+The last run was on 2026-12-18, on the code as committed, after the last corrections to
+error handling below:
 0 known vulnerabilities in the operating-system packages, the application or its bundled
 libraries (24 scan targets); nothing reported by the tree scan; ZAP 120 passed, 0 failed,
 0 warnings over 21 URLs; no `5xx` line.
@@ -149,6 +149,19 @@ Found by the active scan when the history views were added, and fixed:
   which time the request is inside the application, and the catch-all handler took it for
   a defect. No route read query parameters before, so the path had never run. It is now
   `400 MALFORMED_REQUEST`, and two tests send such a request.
+
+Found in a last review of logging, error checking and response handling, and fixed. Two
+were found by reading the code and confirmed by a test written first; one by sending 28
+kinds of failing request to the running service and holding each answer to its log lines:
+
+- A controller that failed after it had begun its answer was logged three times: as an
+  error with status 500, which the caller never received, by the framework, and only then
+  correctly. It is now handled like any other failure after the response has started.
+- A caller who hung up was recorded as a server fault at ERROR. It is now a warning with
+  the cause `client_disconnected`. A database failure is still recognised first, so a
+  broken connection to the database is not mistaken for one.
+- A request with an unsupported method was logged twice, once by the service and once by
+  the framework at WARN. The framework's line is switched off.
 
 ## Release blockers before any exposure beyond localhost
 

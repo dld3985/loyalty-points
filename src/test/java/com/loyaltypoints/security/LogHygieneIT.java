@@ -141,4 +141,24 @@ class LogHygieneIT {
         });
         assertThat(output.getAll()).doesNotContain(customer);
     }
+
+    @Test
+    @DisplayName("SEC-05 a refusal the framework raises is recorded once, by the service, at the level of a refusal")
+    void aRefusalRaisedByTheFrameworkIsLoggedOnce(CapturedOutput output) {
+        String correlationId = TestApp.unique("corr");
+
+        String answer = api.raw("DELETE /api/v1/rewards HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                + "X-Correlation-Id: " + correlationId + "\r\n\r\n");
+
+        assertThat(answer).startsWith("HTTP/1.1 405");
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            List<JsonNode> events = Logs.ofRequest(output.getAll(), correlationId);
+            assertThat(events)
+                    .extracting(event -> event.path("log").path("logger").asString())
+                    .containsExactlyInAnyOrder("com.loyaltypoints.problem", "com.loyaltypoints.access");
+            JsonNode refusal = Logs.only(events, "request_refused");
+            assertThat(refusal.path("log").path("level").asString()).isEqualTo("INFO");
+            assertThat(refusal.path("loyalty").path("error_code").asString()).isEqualTo("METHOD_NOT_ALLOWED");
+        });
+    }
 }

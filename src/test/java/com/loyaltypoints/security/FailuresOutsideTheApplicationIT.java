@@ -10,6 +10,7 @@ import com.loyaltypoints.support.TestApp;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,6 +24,8 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -175,6 +178,67 @@ class FailuresOutsideTheApplicationIT {
 
     @Test
     @DisplayName(
+            "SEC-10 a failure inside a controller after it has begun the answer is treated like any other failure after the response has started")
+    void failureInsideAControllerAfterTheResponseHasStarted(CapturedOutput output) {
+        try (TestApp faulty = TestApp.start(Map.of(), FaultInjection.class)) {
+            String correlationId = TestApp.unique("corr");
+
+            String answer = faulty.http()
+                    .raw("GET /api/v1/test-fault/after-commit HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                            + "X-Correlation-Id: " + correlationId + "\r\n\r\n");
+
+            assertThat(answer).startsWith("HTTP/1.1 200").contains("partial-answer");
+            assertThat(answer).doesNotEndWith("0\r\n\r\n");
+            assertThat(answer).endsWith("partial-answer\r\n").doesNotContain("internal-detail-99", "INTERNAL_ERROR");
+
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                List<JsonNode> events = Logs.ofRequest(output.getAll(), correlationId);
+                JsonNode failure = Logs.only(events, "request_failed");
+                assertThat(failure.path("log").path("level").asString()).isEqualTo("WARN");
+                assertThat(failure.path("loyalty").path("error_cause").asString())
+                        .isEqualTo("response_already_committed");
+                assertThat(failure.path("http")
+                                .path("response")
+                                .path("status_code")
+                                .asInt())
+                        .isEqualTo(200);
+                assertThat(Logs.access(events)
+                                .path("http")
+                                .path("response")
+                                .path("status_code")
+                                .asInt())
+                        .isEqualTo(200);
+            });
+        }
+    }
+
+    @Test
+    @DisplayName(
+            "SEC-10 a caller who hangs up before the answer is not a server fault: it is recorded once, as a warning, and nothing is reported as an error")
+    void aCallerWhoHangsUpIsNotAServerFault(CapturedOutput output) {
+        try (TestApp faulty = TestApp.start(Map.of(), FaultInjection.class)) {
+            String correlationId = TestApp.unique("corr");
+
+            faulty.http()
+                    .raw("GET /api/v1/test-fault/caller-gone HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                            + "X-Correlation-Id: " + correlationId + "\r\n\r\n");
+
+            await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+                List<JsonNode> events = Logs.ofRequest(output.getAll(), correlationId);
+                Logs.access(events);
+                assertThat(events)
+                        .extracting(event -> event.path("log").path("level").asString())
+                        .doesNotContain("ERROR");
+                JsonNode failure = Logs.only(events, "request_failed");
+                assertThat(failure.path("log").path("level").asString()).isEqualTo("WARN");
+                assertThat(failure.path("loyalty").path("error_cause").asString())
+                        .isEqualTo("client_disconnected");
+            });
+        }
+    }
+
+    @Test
+    @DisplayName(
             "SEC-10 a request line or headers the server will not accept are refused with a problem document, and the refusal is logged")
     void requestsNoClientWouldSendAreRefused(CapturedOutput output) {
         // Sent over a plain socket: an HTTP client declines to send any of these.
@@ -210,9 +274,14 @@ class FailuresOutsideTheApplicationIT {
         });
     }
 
-    /** Test-only faults raised in a servlet filter, outside Spring MVC and its exception handling. */
+    /** Test-only faults: in a servlet filter, outside Spring MVC and its exception handling, and in a controller. */
     @Configuration(proxyBeanMethods = false)
     static class FaultInjection {
+        @Bean
+        FaultyController faultyController() {
+            return new FaultyController();
+        }
+
         @Bean
         Filter faultInjectingFilter() {
             return (request, response, chain) -> {
@@ -231,6 +300,24 @@ class FailuresOutsideTheApplicationIT {
                 }
                 chain.doFilter(request, response);
             };
+        }
+    }
+
+    /** Test-only operations that fail inside Spring MVC. */
+    @RestController
+    static class FaultyController {
+        @GetMapping("/api/v1/test-fault/after-commit")
+        void failAfterBeginningTheAnswer(HttpServletResponse response) throws IOException {
+            response.getWriter().write("partial-answer");
+            response.flushBuffer();
+            throw new IllegalStateException(
+                    "fault injected in a controller after the response started, internal-detail-99");
+        }
+
+        /** What writing to a caller who has gone looks like to the application. */
+        @GetMapping("/api/v1/test-fault/caller-gone")
+        void callerHasGone() throws IOException {
+            throw new IOException("Broken pipe");
         }
     }
 }

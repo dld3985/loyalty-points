@@ -97,6 +97,11 @@ public class CorrelationFilter extends OncePerRequestFilter {
         boolean unanswered = false;
         try {
             chain.doFilter(request, response);
+            if (request.getAttribute(Problems.FAILED_AFTER_RESPONSE_STARTED_ATTRIBUTE) instanceof Exception late) {
+                // An exception handler found the response already begun and could not answer.
+                // Raised again here, the failure is recorded below like one from a filter.
+                throw new ServletException(late);
+            }
         } catch (IOException | ServletException | RuntimeException ex) {
             if (!answered(request, response, ex)) {
                 // If part of the response has gone, its status has gone with it and is what gets logged.

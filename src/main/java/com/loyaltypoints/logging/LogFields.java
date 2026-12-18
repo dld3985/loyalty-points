@@ -78,6 +78,9 @@ public final class LogFields {
         public static final String RESPONSE_ALREADY_COMMITTED = "response_already_committed";
         public static final String ERROR_DISPATCH = "error_dispatch";
 
+        /** The caller hung up before it could be answered. Not a fault of the service. */
+        public static final String CLIENT_DISCONNECTED = "client_disconnected";
+
         /** Followed by the status the servlet container gave a request it refused itself. */
         public static final String CONTAINER_STATUS_PREFIX = "container_status_";
 

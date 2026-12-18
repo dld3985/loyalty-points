@@ -43,14 +43,12 @@ public class BodySizeLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (request.getContentLengthLong() > maxBytes) {
-            resolver.getObject()
-                    .resolveException(
-                            request,
-                            response,
-                            null,
-                            new LoyaltyException(
-                                    ErrorCode.PAYLOAD_TOO_LARGE,
-                                    "Request body must not exceed " + maxBytes + " bytes"));
+            LoyaltyException tooLarge = new LoyaltyException(
+                    ErrorCode.PAYLOAD_TOO_LARGE, "Request body must not exceed " + maxBytes + " bytes");
+            if (resolver.getObject().resolveException(request, response, null, tooLarge) == null) {
+                // Nothing answered it. The request is still refused: it never goes on to be read.
+                response.sendError(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+            }
             return;
         }
         chain.doFilter(new LimitedRequest(request, maxBytes), response);
