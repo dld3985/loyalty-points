@@ -144,8 +144,8 @@ What was and was not verified, in full: [verification.md](verification.md).
 |---|---|---|---|---|
 | Every gate runs on every change | A pipeline | Nothing: one person, one machine | | **Not met** |
 | It runs on the hosts it is offered for | Each one tested | Hand | Windows with Docker Desktop only | **Not met** for Linux and macOS |
-| A version, a tag, a record of changes | Each release | Nothing: `0.1.0-SNAPSHOT`, no tag, no remote, by instruction | | Not met |
-| A licence | One chosen | Nothing | None | Not met |
+| A version, a tag, a record of changes | Each release | Nothing: `0.1.0-SNAPSHOT` and no tag. The commit history is the only record | | Not met |
+| A licence | One chosen | Nothing | None. The repository is public, so without one nobody else may use the code | Not met |
 | The image can be traced: pinned base, signature, list of contents | All three | Nothing | None | **Not met** |
 
 ## Reviews on 2026-12-18
@@ -240,7 +240,7 @@ Size: **S** is hours, **M** a day or two, **L** more than that or waiting on a d
 
 | | What | Why it was left | Size |
 |---|---|---|---|
-| FW-10 | A pipeline that runs the build and the scans on every change | There is no remote, by instruction | M |
+| FW-10 | A pipeline that runs the build and the scans on every change | The repository was local, with no remote, until the day this page was written | M |
 | FW-11 | Static analysis, compiler warnings and a dependency check in the build | The scans cover dependencies today, by script | M |
 | FW-12 | A mutation-testing tool | Defects are planted by hand | M |
 | FW-13 | The API description linted by the build, and its request shapes checked against the service | Linted by hand; answers are checked, requests are not | M |

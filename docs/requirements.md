@@ -283,8 +283,9 @@ where a keyed reference stands in for them; synthetic data only.
 
 ## 7. Delivery and handoff
 
-- A Git repository of its own, committed locally. **No remote, no tags and no pushes**, by
-  instruction.
+- A Git repository of its own, published at `https://github.com/dld3985/loyalty-points` on
+  2026-12-18 at the builder's instruction. Until then it was kept local, with no remote.
+  No tags, and no licence chosen.
 - Local deployment by Docker Compose, loopback only, started by one command
   (`scripts/start`). Run on Windows. No other host is tested, by decision: the service runs in a
   container ([verification.md](verification.md)).
